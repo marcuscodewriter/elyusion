@@ -16,7 +16,7 @@ interface Props {
   onReset: () => void;
 }
 
-/** Send-from-anywhere flow: show the deposit address, then follow the bridge Relay opens when funds land. */
+/** Send-from-anywhere flow: show the deposit address, then follow the bridge opened when funds land. */
 export default function DepositPanel({ order, chains, onReset }: Props) {
   const fromChain = chains.find((c) => c.id === order.fromChainId);
   const toChain = chains.find((c) => c.id === order.toChainId);

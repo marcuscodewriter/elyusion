@@ -15,7 +15,7 @@ let lastError = null;
 
 const lc = (s) => s.toLowerCase();
 
-async function getLogsAdaptive(params, from, to) {
+export async function getLogsAdaptive(params, from, to) {
   const out = [];
   let start = from;
   let span = BigInt(config.indexer.blockRange);

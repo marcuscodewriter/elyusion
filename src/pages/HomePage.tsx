@@ -14,22 +14,22 @@ import { fonts, palette } from '../theme';
 const MotionBox = motion(Box);
 
 const RITES: { mark: string; icon: IconType; title: string; body: string; to: string }[] = [
-  { mark: 'I', icon: FaLock, title: 'The Vault', body: 'Shield HYPE, USDC or any ERC-20 into a zero-knowledge pool. No deposit limits. Withdraw to any address through a relayer.', to: '/vault' },
-  { mark: 'II', icon: FaExchangeAlt, title: 'The Exchange', body: "Swap one shielded asset for another through Elysium's Uniswap V2, in a single atomic transaction that links nothing.", to: '/swap' },
-  { mark: 'III', icon: FaEyeSlash, title: 'The Whisper', body: 'Send value to another member’s shielded address. Amounts are hidden and no public trail connects sender and receiver.', to: '/transfer' },
-  { mark: 'IV', icon: FaUserSecret, title: 'The Mask', body: 'Receive at one-time stealth addresses derived from your registered key. Each payment lands somewhere new (ERC-5564).', to: '/stealth' },
+  { mark: 'I', icon: FaLock, title: 'The Vault', body: 'Put any token into your private vault and take it out to any address later. No one can connect the two.', to: '/vault' },
+  { mark: 'II', icon: FaExchangeAlt, title: 'The Exchange', body: 'Trade one token for another straight from your vault, without anyone seeing who made the trade.', to: '/swap' },
+  { mark: 'III', icon: FaEyeSlash, title: 'The Whisper', body: 'Send tokens to another member privately. The amount stays hidden and nothing links you together.', to: '/transfer' },
+  { mark: 'IV', icon: FaUserSecret, title: 'The Mask', body: 'Get paid at a brand-new address every time, so no one can add up what you receive.', to: '/stealth' },
 ];
 
 const PASSAGE = [
-  { n: 'Ⅰ', title: 'Enter', body: 'Deposit into the vault. You receive an encrypted note that only your keys can open.' },
-  { n: 'Ⅱ', title: 'Move unseen', body: 'Transfer or swap. The proof is forged in your browser; nothing secret ever leaves it.' },
-  { n: 'Ⅲ', title: 'Depart', body: 'Withdraw to a fresh address through a relayer. No line runs back to where you came in.' },
+  { n: 'Ⅰ', title: 'Enter', body: 'Deposit any token into your vault. Only your wallet can unlock it.' },
+  { n: 'Ⅱ', title: 'Move unseen', body: 'Send or trade privately. Everything sensitive stays on your device.' },
+  { n: 'Ⅲ', title: 'Depart', body: 'Withdraw to a fresh address whenever you like. Nothing leads back to you.' },
 ];
 
 const TENETS = [
-  { t: 'Self-custody', b: 'No accounts and no custodian. Shielded keys are derived from one wallet signature, so the same wallet always recovers the same funds.' },
-  { t: 'Local proofs', b: 'Groth16 proofs over BN254 are generated on your device. The relayer only ever sees a proof, never a secret.' },
-  { t: 'Open contracts', b: 'Pools, router, settler and stealth registry are verifiable on-chain. Anyone can open a pool for any token.' }
+  { t: 'You hold the keys', b: 'No accounts and no one holding your funds. Your own wallet unlocks your vault, so the same wallet always gets you back in.' },
+  { t: 'Private by design', b: 'The work that keeps you private happens on your own device. Your secrets never leave it.' },
+  { t: 'Open to everyone', b: 'Every contract is public and anyone can check it. Any token can be used.' }
 ];
 
 function Hero() {
@@ -61,7 +61,7 @@ function Hero() {
         </Heading>
         <Reveal delay={0.9}>
           <Text mt={7} maxW="560px" mx="auto" fontSize={{ base: 'md', md: 'lg' }} color={palette.muted} lineHeight="1.8">
-            Shielded balances, private swaps, quiet transfers and stealth addresses, sealed by zero-knowledge proofs and paid for in HYPE.
+            Hold, trade, send and receive any token on Elysium without the whole world watching.
           </Text>
         </Reveal>
         <Reveal delay={1.1}>
@@ -81,11 +81,11 @@ function Hero() {
         </Reveal>
         <Reveal delay={1.35}>
           <HStack mt={14} spacing={{ base: 4, md: 8 }} justify="center" flexWrap="wrap" fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.22em" textTransform="uppercase" color={palette.faint}>
-            <Text>Groth16 · BN254</Text>
+            <Text>Self-custodial</Text>
             <Text color={palette.gilt}>✦</Text>
-            <Text>Proofs in your browser</Text>
+            <Text>Runs in your browser</Text>
             <Text color={palette.gilt}>✦</Text>
-            <Text>Fees settle in HYPE</Text>
+            <Text>Any token</Text>
           </HStack>
         </Reveal>
       </VStack>
@@ -124,7 +124,7 @@ export default function HomePage() {
       <Hero />
 
       <Box as="section" mt={{ base: 16, md: 28 }}>
-        <SectionTitle mark="§ I" eyebrow="The four rites" title="Everything a ledger would rather know" sub="Four instruments, one shielded account. Unlock it with a single signature and use them all." />
+        <SectionTitle mark="§ I" eyebrow="The four rites" title="Everything a ledger would rather know" sub="Four tools, one private vault. Unlock it once with your wallet and use them all." />
         <SimpleGrid columns={{ base: 1, md: 2 }} spacing={5}>
           {RITES.map((r, i) => (
             <Reveal key={r.title} delay={(i % 2) * 0.1} h="full">
@@ -237,14 +237,14 @@ export default function HomePage() {
               It takes <Box as="span" fontStyle="italic" color={palette.moon}>one signature.</Box>
             </Heading>
             <Text maxW="520px" mx="auto" color={palette.muted} lineHeight="1.8" mb={10}>
-              Connect a wallet and sign once. Your shielded keys are derived from that signature and never leave this browser. Arriving from another chain? Bridge in first.
+              Connect your wallet and sign a free message to unlock your vault. Nothing secret ever leaves this browser. Holding tokens on another chain? Bring them over with the bridge.
             </Text>
             <HStack justify="center" spacing={4} flexWrap="wrap">
               <Button as={RouterLink} to="/vault" size="lg" rightIcon={<FaArrowRight />}>
                 Enter the vault
               </Button>
               <Button as={RouterLink} to="/bridge" size="lg" variant="outline">
-                Bridge to {activeChain.name}
+                Open the bridge
               </Button>
             </HStack>
           </Box>

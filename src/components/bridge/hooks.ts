@@ -16,7 +16,7 @@ export function useBridgeChains() {
   return useQuery({ queryKey: ['bridge', 'chains'], queryFn: fetchBridgeChains, staleTime: 10 * 60_000, retry: 2 });
 }
 
-/** Featured tokens for the chain first, then Relay's default list or search results. */
+/** Featured tokens for the chain first, then the default list or search results. */
 export function useChainTokens(chain: BridgeChain | undefined, rawTerm: string) {
   const term = useDebounced(rawTerm.trim(), 300);
   const q = useQuery({

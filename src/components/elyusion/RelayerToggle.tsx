@@ -20,8 +20,8 @@ export default function RelayerToggle({
     <FormControl display="flex" alignItems="center" justifyContent="space-between" gap={4}>
       <FormLabel mb={0} fontSize="sm" color="#c3cde3">
         <HStack spacing={2}>
-          <Text>Use relayer (hides your wallet)</Text>
-          <Tooltip label="A relayer submits the transaction so your public address never touches the pool. It charges a small fee taken from your shielded balance. Without it, your wallet sends the transaction itself." hasArrow>
+          <Text>Private delivery (recommended)</Text>
+          <Tooltip label="We send the transaction for you, so your wallet is never linked to it. A small fee comes out of your vault balance. When off, your own wallet sends it." hasArrow>
             <span><FaInfoCircle /></span>
           </Tooltip>
         </HStack>

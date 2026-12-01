@@ -74,7 +74,7 @@ export async function proveTransaction(p: ProveParams): Promise<{ args: ProofArg
   while (ins.length < 2) ins.push(Utxo.dummy());
   const outs = p.outputs.slice();
   while (outs.length < 2) outs.push(Utxo.dummy());
-  if (ins.length > 2 || outs.length > 2) throw new Error('A transaction supports at most 2 inputs and 2 outputs');
+  if (ins.length > 2 || outs.length > 2) throw new Error('Your balance is split into too many pieces for this amount. Tap "Combine your balance" in the vault first, then try again.');
 
   const pubAmount = publicAmountOf(p.ext.extAmount, p.ext.fee);
   const extHash = extDataHash(p.ext);

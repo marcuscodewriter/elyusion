@@ -29,8 +29,9 @@ const MotionBox = motion(Box);
 const navLinks = [
   { name: 'Vault', path: '/vault', mark: 'I' },
   { name: 'Bridge', path: '/bridge', mark: 'II' },
-  { name: 'Codex', path: '/docs', mark: 'III' },
-  { name: 'About', path: '/about', mark: 'IV' },
+  { name: 'Analytics', path: '/analytics', mark: 'III' },
+  { name: 'Codex', path: '/docs', mark: 'IV' },
+  { name: 'About', path: '/about', mark: 'V' },
 ];
 
 const externalLinks = [

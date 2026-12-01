@@ -35,15 +35,15 @@ export default function TransferPanel() {
   const send = () =>
     run('Private transfer', async (step) => {
       if (!pool || !account || !amountWei || amountWei <= 0n) throw new Error('Enter an amount');
-      if (!validTo) throw new Error('Recipient must be an Elyusion shielded address (starts with "ely1")');
+      if (!validTo) throw new Error('Enter the recipient\'s private address (it starts with "ely1")');
       const viaRelayer = useRelayer && !!relayer;
-      step('Syncing pool…');
+      step('Updating your balance…');
       const fresh = await syncPool(publicClient, pool, account);
-      step('Generating zero-knowledge proof…');
+      step('Preparing your private transaction… (a few seconds)');
       const built = await buildTransfer(fresh, account, to, amountWei, viaRelayer ? { relayer: relayer!.address, fee } : {});
       let hash;
       if (viaRelayer) {
-        step('Relayer is submitting…');
+        step('Sending privately…');
         hash = await submitRelayed(publicClient, pool, built);
       } else {
         if (!walletClient || !address) throw new Error('Connect a wallet');
@@ -59,15 +59,15 @@ export default function TransferPanel() {
     <Panel>
       <VStack align="stretch" spacing={4}>
         <FormControl>
-          <FormLabel fontSize="sm" color="#8a98b8">Asset</FormLabel>
-          <PoolPicker value={pool} onChange={setPool} />
+          <FormLabel fontSize="sm" color="#8a98b8">Token</FormLabel>
+          <PoolPicker value={pool} onChange={setPool} source="vault" />
         </FormControl>
         <FormControl>
-          <FormLabel fontSize="sm" color="#8a98b8">Recipient shielded address</FormLabel>
+          <FormLabel fontSize="sm" color="#8a98b8">Their private address</FormLabel>
           <Input value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="ely1…" fontFamily="mono" fontSize="xs" isInvalid={!!to && !validTo} />
         </FormControl>
         <FormControl>
-          <FormLabel fontSize="sm" color="#8a98b8">Amount (private balance: {fmtUnits(balance, pool?.decimals ?? 18, 6)} {pool?.symbol})</FormLabel>
+          <FormLabel fontSize="sm" color="#8a98b8">Amount (in your vault: {fmtUnits(balance, pool?.decimals ?? 18, 6)} {pool?.symbol})</FormLabel>
           <AmountInput value={amount} onChange={setAmount} decimals={pool?.decimals} onMax={() => pool && setAmount((Number(balance - fee) / 10 ** pool.decimals).toString())} />
         </FormControl>
         {pool && <RelayerToggle available={!!relayer} checked={useRelayer} onChange={setUseRelayer} fee={fee} pool={pool} />}
@@ -75,7 +75,7 @@ export default function TransferPanel() {
           Send privately
         </Button>
         <Text fontSize="xs" color="#56637f">
-          Amount, sender and recipient are hidden. The recipient only needs to open Elyusion with their wallet to see the funds.
+          The amount and both sides stay hidden. They will see the funds next time they open their vault. Ask them for the private address shown at the top of their vault.
         </Text>
       </VStack>
     </Panel>

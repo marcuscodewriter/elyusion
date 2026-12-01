@@ -9,7 +9,7 @@ const STATE_TEXT: Record<ItemState, string> = {
   idle: 'Queued',
   wallet: 'Confirm in your wallet',
   confirming: 'Confirming on-chain',
-  waiting: 'Crossing to the destination',
+  waiting: 'On its way',
   done: 'Done',
   failed: 'Stopped',
 };
@@ -17,8 +17,8 @@ const STATE_TEXT: Record<ItemState, string> = {
 const STATUS_TEXT: Record<string, string> = {
   waiting: 'Deposit seen, waiting for confirmation',
   depositing: 'Deposit confirming',
-  pending: 'Relay is filling on the destination',
-  submitted: 'Fill submitted on the destination',
+  pending: 'Delivering on the other side',
+  submitted: 'Delivery sent, confirming',
   success: 'Arrived',
   failure: 'Failed',
   refund: 'Refunded',

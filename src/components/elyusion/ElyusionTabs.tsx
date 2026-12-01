@@ -110,7 +110,7 @@ export default function ElyusionTabs() {
             </ShieldedGate>
           )}
           {active === 'stealth' && (
-            <WalletGate message="Connect your wallet to use stealth addresses.">
+            <WalletGate message="Connect your wallet to send or receive privately.">
               <StealthPanel />
             </WalletGate>
           )}

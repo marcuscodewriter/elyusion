@@ -37,6 +37,14 @@ try {
   /* no deployments file: rely on env */
 }
 const addr = (...candidates) => candidates.find((a) => a && isAddress(a));
+const addrList = (k) => env(k).split(',').map((s) => s.trim()).filter((a) => isAddress(a));
+
+// Known Elysium mainnet infrastructure, used when nothing else is configured.
+const ELYSIUM_INFRA = chainId === 99901
+  ? { whype: '0xbA876237B0F021A6c6D852d6c26E107997cC5E81', v2Router: '0xE783DE89a7F0408687f051e3E6D0BEb62719EbAd', v2Factory: '0xBbBcC62853a5fA27b93d6Bab3E6F7ce841E25Df2', usdc: '0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65' }
+  : {};
+const DEFAULT_EXPLORER = { 99901: 'https://elysium.kinetiq.xyz', 99801: 'https://testnet.elysium.kinetiq.xyz' };
+const explorerUrl = env(chainId === 99801 ? 'ELYSIUM_TESTNET_EXPLORER_URL' : 'ELYSIUM_EXPLORER_URL', env('VITE_EXPLORER_URL', DEFAULT_EXPLORER[chainId] ?? '')).replace(/\/$/, '');
 
 const poolFactory = addr(env('POOL_FACTORY_ADDRESS'), env('VITE_POOL_FACTORY_ADDRESS'), deployment.contracts?.ElyusionPoolFactory);
 
@@ -67,9 +75,11 @@ export const config = {
   rpcUrl,
   contracts: {
     poolFactory,
-    usdc: addr(env('USDC_ADDRESS'), env('VITE_USDC_ADDRESS'), deployment.infra?.usdc),
-    whype: addr(env('WHYPE_ADDRESS'), env('VITE_WHYPE_ADDRESS'), deployment.infra?.whype),
-    v2Router: addr(env('UNISWAP_V2_ROUTER'), env('VITE_UNISWAP_V2_ROUTER'), deployment.infra?.v2Router),
+    usdc: addr(env('USDC_ADDRESS'), env('VITE_USDC_ADDRESS'), deployment.infra?.usdc, ELYSIUM_INFRA.usdc),
+    whype: addr(env('WHYPE_ADDRESS'), env('VITE_WHYPE_ADDRESS'), deployment.infra?.whype, ELYSIUM_INFRA.whype),
+    v2Router: addr(env('UNISWAP_V2_ROUTER'), env('VITE_UNISWAP_V2_ROUTER'), deployment.infra?.v2Router, ELYSIUM_INFRA.v2Router),
+    v2Factory: addr(env('UNISWAP_V2_FACTORY'), env('VITE_UNISWAP_V2_FACTORY'), deployment.infra?.v2Factory, ELYSIUM_INFRA.v2Factory),
+    stealth: addr(env('STEALTH_ADDRESS'), env('VITE_STEALTH_ADDRESS'), deployment.contracts?.ElyusionStealth),
     swapRouter: addr(env('SWAP_ROUTER_ADDRESS'), env('VITE_SWAP_ROUTER_ADDRESS'), deployment.contracts?.ElyusionPrivateSwapRouter),
     feeSettler: addr(env('FEE_SETTLER_ADDRESS'), deployment.contracts?.ElyusionFeeSettler),
     // Pools known at boot. Pools opened later through the factory are discovered by the indexer.
@@ -90,6 +100,28 @@ export const config = {
     referrer: env('RELAY_REFERRER', 'elyusion'),
     appFeeBps: num('RELAY_APP_FEE_BPS', 0),
     feeRecipient: addr(env('RELAY_FEE_RECIPIENT'), env('TREASURY_ADDRESS')),
+  },
+  // Etherscan-compatible explorer API: wallet token lists and holder counts.
+  explorerApi: env('EXPLORER_API_URL', explorerUrl ? `${explorerUrl}/api` : ''),
+  // Project token shown on the analytics page.
+  token: {
+    address: addr(env('TOKEN_ADDRESS'), env('VITE_TOKEN_ADDRESS')),
+    // Whole tokens minted at launch. Set it if the token can be burned with burn(), so those burns are counted.
+    initialSupply: env('TOKEN_INITIAL_SUPPLY'),
+    burnAddresses: [...new Set(['0x000000000000000000000000000000000000dEaD', zeroAddress, ...addrList('TOKEN_BURN_ADDRESSES')])],
+    // Team, treasury or vesting wallets left out of the circulating supply.
+    lockedAddresses: addrList('TOKEN_LOCKED_ADDRESSES'),
+  },
+  analytics: {
+    enabled: bool('ANALYTICS_ENABLED', true),
+    pollMs: num('ANALYTICS_POLL_MS', 30_000),
+  },
+  // The relayer pays the gas to collect tokens from stealth addresses that hold no HYPE.
+  sponsor: {
+    enabled: bool('STEALTH_GAS_SPONSOR', true),
+    maxPerRequestHype: env('STEALTH_SPONSOR_MAX_HYPE', '0.005'),
+    dailyCapHype: env('STEALTH_SPONSOR_DAILY_CAP_HYPE', '0.5'),
+    perAddressPerDay: num('STEALTH_SPONSOR_PER_ADDRESS', 3),
   },
   // Swap every non-HYPE fee to HYPE right after it is earned (relayer fees and treasury fees).
   settle: {

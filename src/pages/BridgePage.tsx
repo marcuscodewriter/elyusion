@@ -1,25 +1,20 @@
-import type { ReactNode } from 'react';
-import { Box, Button, Flex, Heading, SimpleGrid, Text, VStack } from '@chakra-ui/react';
+import { Box, Button, Flex, Heading, SimpleGrid, Text } from '@chakra-ui/react';
 import { FaArrowRight } from 'react-icons/fa';
 import { useAccount } from 'wagmi';
 import { activeChain } from '../config/chains';
-import { contracts } from '../config/contracts';
 import BridgeTracker from '../components/bridge/BridgeTracker';
 import BridgeWidget from '../components/bridge/BridgeWidget';
-import AddressLink from '../components/ui/AddressLink';
 import PageHeading from '../components/ui/PageHeading';
 import PageShell from '../components/ui/PageShell';
 import Panel from '../components/ui/Panel';
-import { Eyebrow, Reveal } from '../components/ui/Reveal';
+import { Reveal } from '../components/ui/Reveal';
 import { fonts, palette } from '../theme';
 
 const NOTES = [
-  { n: 'Ⅰ', title: 'Any chain, any token', body: 'Send from Ethereum, Base, Arbitrum, HyperEVM and dozens more. Relay routes the swap and the crossing in one go.' },
-  { n: 'Ⅱ', title: 'Seconds, not hours', body: 'Solvers fill on Elysium as soon as your deposit lands. Every step and transaction is tracked right here.' },
-  { n: 'Ⅲ', title: 'Then step inside', body: 'Arrive with HYPE or USDC, keep a little HYPE for gas and deposit into the vault to go dark.' },
+  { n: 'Ⅰ', title: 'Any chain, any token', body: 'Ethereum, Base, Arbitrum, Elysium and dozens more. Pick what you have and what you want, and we handle the rest.' },
+  { n: 'Ⅱ', title: 'Seconds, not hours', body: 'Most transfers arrive in under a minute, and you can follow every step right here.' },
+  { n: 'Ⅲ', title: 'No wallet? No problem', body: 'Send from any wallet or exchange to a one-time address and the tokens arrive wherever you choose.' },
 ];
-
-const ZERO = '0x0000000000000000000000000000000000000000';
 
 export default function BridgePage() {
   const { connector } = useAccount();
@@ -41,7 +36,7 @@ export default function BridgePage() {
   };
   return (
     <PageShell maxW="container.lg">
-      <PageHeading mark="§ II" eyebrow="The passage" title="Cross into Elysium" subtitle="Bring any token from any chain. Relay carries it across; you never leave this page." />
+      <PageHeading mark="§ II" eyebrow="The passage" title="Move between chains" subtitle="Swap any token on one chain for any token on another, all without leaving this page." />
 
       <Reveal>
         <Box mb={16}>
@@ -73,45 +68,15 @@ export default function BridgePage() {
         ))}
       </SimpleGrid>
 
-      <Reveal>
-        <Panel>
-          <Flex justify="space-between" align="center" gap={4} flexWrap="wrap" mb={2}>
-            <Eyebrow mark="✦">Coordinates</Eyebrow>
-            <Button size="sm" variant="outline" rightIcon={<FaArrowRight size={10} />} onClick={() => addNetwork().catch(() => undefined)}>
-              Add {activeChain.name} to wallet
-            </Button>
-          </Flex>
-          <VStack align="stretch" spacing={0} fontSize="sm">
-            <Row k="Network" v={activeChain.name} />
-            <Row k="Chain ID" v={String(activeChain.id)} />
-            <Row k="Currency" v="HYPE · 18 decimals" />
-            <Row k="RPC" v={activeChain.rpcUrls.default.http[0]!} />
-            {activeChain.blockExplorers && <Row k="Explorer" v={activeChain.blockExplorers.default.url} />}
-            {contracts.whype !== ZERO && <Row k="WHYPE" node={<AddressLink address={contracts.whype} copyOnly />} />}
-            {contracts.usdc !== ZERO && <Row k="USDC" node={<AddressLink address={contracts.usdc} copyOnly />} />}
-          </VStack>
-        </Panel>
-      </Reveal>
-      <Box mt={8}>
-        <Text fontSize="xs" color={palette.faint} textAlign="center" maxW="560px" mx="auto" lineHeight="1.7">
-          Quotes refresh every few seconds; your wallet always shows the exact transaction before you sign.
+      <Flex direction="column" align="center" gap={3} mt={4}>
+        <Button size="sm" variant="outline" rightIcon={<FaArrowRight size={10} />} onClick={() => addNetwork().catch(() => undefined)}>
+          Add {activeChain.name} to your wallet
+        </Button>
+        <Text fontSize="xs" color={palette.faint} textAlign="center" maxW="480px" lineHeight="1.7">
+          Your wallet always shows you exactly what you are signing before anything happens.
         </Text>
-      </Box>
+      </Flex>
     </PageShell>
   );
 }
 
-function Row({ k, v, node }: { k: string; v?: string; node?: ReactNode }) {
-  return (
-    <Flex py={3.5} gap={4} borderBottom="1px solid" borderColor={palette.border} _last={{ borderBottom: 'none' }} direction={{ base: 'column', sm: 'row' }} align={{ sm: 'center' }}>
-      <Text w="140px" flexShrink={0} fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.2em" textTransform="uppercase" color={palette.muted}>
-        {k}
-      </Text>
-      {node ?? (
-        <Text fontFamily={fonts.mono} fontSize="sm" color={palette.soft} wordBreak="break-all">
-          {v}
-        </Text>
-      )}
-    </Flex>
-  );
-}

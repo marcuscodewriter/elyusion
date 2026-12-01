@@ -104,7 +104,7 @@ export async function syncPool(client: PublicClient, pool: PoolConfig, account: 
   for (const e of fresh) {
     if (e.index !== cache.events.length) {
       caches.delete(key);
-      throw new Error('Pool history has a gap - retrying from scratch on next sync');
+      throw new Error('Your balance could not be fully loaded. Tap Refresh to try again.');
     }
     cache.events.push(e);
   }
@@ -122,7 +122,7 @@ export async function syncPool(client: PublicClient, pool: PoolConfig, account: 
     const root2 = await readRoot(client, pool.pool);
     if (cache.tree.root !== root2) {
       caches.delete(key);
-      throw new Error('Local Merkle tree does not match the pool. Please retry.');
+      throw new Error('Your balance was out of date. Please try again.');
     }
   }
 

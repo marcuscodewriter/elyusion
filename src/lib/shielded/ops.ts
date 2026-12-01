@@ -80,7 +80,7 @@ export async function buildTransfer(
   opts: RelayOpts = {},
 ): Promise<BuiltTx> {
   const to = parseAddress(toAddress);
-  if (!to) throw new Error('Invalid shielded address (should start with "ely1")');
+  if (!to) throw new Error('That is not a valid private address (it should start with "ely1")');
   const fee = opts.fee ?? 0n;
   const inputs = selectInputs(snap.unspent, amount + fee);
   const sum = inputs.reduce((s, n) => s + n.amount, 0n);
@@ -148,7 +148,7 @@ export async function buildUnshield(
 /** Merge two small notes into one so that larger amounts can be spent. Does not need a relayer. */
 export async function buildConsolidate(snap: PoolSnapshot, account: ShieldedAccount): Promise<BuiltTx> {
   const sorted = [...snap.unspent].sort((a, b) => (a.amount < b.amount ? 1 : -1));
-  if (sorted.length < 2) throw new Error('Nothing to merge - you only have one note.');
+  if (sorted.length < 2) throw new Error('Your balance is already combined.');
   const inputs = [sorted[0]!, sorted[1]!];
   const total = inputs[0]!.amount + inputs[1]!.amount;
   const out = selfNote(account, total);
@@ -185,7 +185,7 @@ export async function quoteSwap(client: PublicClient, tokenIn: PoolConfig, token
       /* pair missing on this route */
     }
   }
-  if (!best) throw new Error('No liquidity route between these assets on Elysium.');
+  if (!best) throw new Error('There is not enough trading activity to swap between these tokens yet.');
   return best;
 }
 
@@ -205,7 +205,7 @@ export async function buildSwap(args: {
   opts?: RelayOpts;
 }): Promise<BuiltTx> {
   const { snapIn, snapOut, account, amountIn, minOut, path } = args;
-  if (!contracts.swapRouter) throw new Error('Swap router is not configured for this network');
+  if (!contracts.swapRouter) throw new Error('Private swaps are not available yet');
   const fee = args.opts?.fee ?? 0n;
   const deadline = BigInt(Math.floor(Date.now() / 1000) + (args.deadlineSeconds ?? 20 * 60));
 

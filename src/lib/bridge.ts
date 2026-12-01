@@ -309,7 +309,7 @@ async function pollStatus(requestId: string, onStatus: (s: StatusResponse) => vo
     }
     await sleep(2_500);
   }
-  if (!signal.cancelled) throw new Error('Still waiting on the destination chain. Check the status link below; funds are safe and will arrive or be refunded.');
+  if (!signal.cancelled) throw new Error('Still on its way. Your funds are safe and will either arrive or be refunded. You can keep following it on this page.');
 }
 
 interface ExecuteArgs {
@@ -360,7 +360,7 @@ export async function executeQuote({ quote, provider, account, chains, onProgres
           p.state = 'confirming';
           emit();
           const receipt = await publicClientFor(chain).waitForTransactionReceipt({ hash, timeout: 10 * 60_000 });
-          if (receipt.status !== 'success') throw new Error('The transaction reverted on-chain.');
+          if (receipt.status !== 'success') throw new Error('The transaction did not go through. Only the network fee was spent.');
         } else {
           const sign = data.sign as { signatureKind: 'eip191' | 'eip712'; message?: string; domain?: Record<string, unknown>; types?: Record<string, unknown>; value?: Record<string, unknown>; primaryType?: string; chainId?: number };
           const post = data.post as { endpoint: string; method: string; body?: unknown } | undefined;

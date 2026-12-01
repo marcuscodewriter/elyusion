@@ -1,12 +1,20 @@
 // Thin proxy over the Relay API (https://docs.relay.link) so the API key stays on the server.
 // Only the fields the bridge UI needs are forwarded; everything else is dropped.
-import { isAddress, verifyMessage } from 'viem';
+import { isAddress, parseAbi, verifyMessage } from 'viem';
 import { config } from './config.js';
 import { HttpError } from './errors.js';
+import { publicClient } from './chain.js';
 
 const rc = config.bridge;
 
-async function relayFetch(path, { method = 'GET', body, query } = {}) {
+
+/** Provider error text is shown to users, so strip the provider's name from it. */
+function unbrand(msg) {
+  if (typeof msg !== 'string') return msg;
+  return msg.replace(/\b(the\s+)?relay(\.link)?('s)?\b(\s+(api|solver|service)\b)?/gi, 'the bridge').replace(/\s{2,}/g, ' ').trim().replace(/^./, (c) => c.toUpperCase());
+}
+
+export async function relayFetch(path, { method = 'GET', body, query } = {}) {
   const url = new URL(rc.apiUrl + path);
   for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
   const res = await fetch(url, {
@@ -22,7 +30,7 @@ async function relayFetch(path, { method = 'GET', body, query } = {}) {
   } catch {
     data = { message: text.slice(0, 200) };
   }
-  if (!res.ok) throw new HttpError(res.status >= 500 ? 502 : 400, data?.message || data?.error || `Bridge provider error (${res.status})`);
+  if (!res.ok) throw new HttpError(res.status >= 500 ? 502 : 400, unbrand(data?.message || data?.error) || `The bridge could not complete that request (${res.status})`);
   return data;
 }
 
@@ -92,7 +100,22 @@ export async function bridgeCurrencies(body = {}) {
 }
 
 // ---- quote ---------------------------------------------------------------------------------------
-const appFees = () => (rc.appFeeBps > 0 && rc.feeRecipient ? [{ recipient: rc.feeRecipient, fee: String(rc.appFeeBps) }] : undefined);
+// RELAY_FEE_RECIPIENT, then TREASURY_ADDRESS, then the treasury the deployed fee settler pays out to.
+let feeRecipient = rc.feeRecipient;
+export async function resolveFeeRecipient() {
+  if (feeRecipient || !(rc.appFeeBps > 0) || !config.contracts.feeSettler) return feeRecipient;
+  feeRecipient = await publicClient
+    .readContract({ address: config.contracts.feeSettler, abi: parseAbi(['function treasury() view returns (address)']), functionName: 'treasury' })
+    .then((a) => (isAddress(a) && !/^0x0{40}$/i.test(a) ? a : undefined))
+    .catch(() => undefined);
+  return feeRecipient;
+}
+
+const appFees = async () => {
+  if (!(rc.appFeeBps > 0)) return undefined;
+  const recipient = await resolveFeeRecipient();
+  return recipient ? [{ recipient, fee: String(rc.appFeeBps) }] : undefined;
+};
 
 // Deposit-address quotes have no connected wallet: Relay still needs a placeholder sender.
 const DEPOSIT_USER = '0x000000000000000000000000000000000000dEaD';
@@ -113,6 +136,7 @@ export async function bridgeQuote(b = {}) {
   const destinationChainId = Number(b.destinationChainId);
   if (!Number.isInteger(originChainId) || !Number.isInteger(destinationChainId)) throw new HttpError(400, 'Invalid chain');
   const slippage = b.slippageTolerance !== undefined && /^\d{1,4}$/.test(String(b.slippageTolerance)) ? String(b.slippageTolerance) : undefined;
+  const fees = rc.apiKey ? await appFees() : undefined;
   return relayFetch('/quote/v2', {
     method: 'POST',
     body: {
@@ -130,7 +154,7 @@ export async function bridgeQuote(b = {}) {
       refundTo: deposit ? b.refundTo || REFUND_TO_DEPOSITOR : undefined,
       // Relay rejects custom referrers and app fees on unauthenticated requests.
       referrer: rc.apiKey ? rc.referrer : undefined,
-      appFees: rc.apiKey ? appFees() : undefined,
+      appFees: fees,
     },
   });
 }
@@ -189,7 +213,7 @@ const HISTORY_TTL_MS = 24 * 60 * 60 * 1000;
 const historyMessage = (address, issuedAt) => `Elyusion\nView my bridge history\n\nWallet: ${address.toLowerCase()}\nIssued: ${issuedAt}`;
 
 const requireKey = () => {
-  if (!rc.apiKey) throw new HttpError(503, 'Bridge history needs RELAY_API_KEY on the server');
+  if (!rc.apiKey) throw new HttpError(503, 'Bridge history is unavailable right now');
 };
 
 const pageParams = (src) => ({
@@ -246,5 +270,5 @@ export async function bridgeSubmitSignature({ endpoint, method, body, signature 
 }
 
 export function bridgeInfo() {
-  return { enabled: rc.enabled, keyed: Boolean(rc.apiKey), appFeeBps: rc.appFeeBps };
+  return { enabled: rc.enabled, keyed: Boolean(rc.apiKey), appFeeBps: feeRecipient ? rc.appFeeBps : 0 };
 }

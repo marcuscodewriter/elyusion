@@ -132,7 +132,7 @@ function RequestDetail({ r, chainOf }: { r: BridgeRequest; chainOf: (id?: number
           <Row k="Recipient" v={<CopyValue value={r.recipient} left={8} right={6} />} />
           {rate !== undefined && <Row k="Rate" v={`1 ${r.from?.symbol} = ${fmtNumber(rate, 6)} ${r.to?.symbol}`} />}
           <Row k="Time to arrive" v={fillSeconds !== undefined && r.status === 'success' ? duration(fillSeconds) : r.timeEstimate ? `est. ${duration(r.timeEstimate)}` : '—'} />
-          {r.slippageBps && <Row k="Slippage tolerance" v={`${Number(r.slippageBps) / 100}%`} />}
+          {r.slippageBps && <Row k="Price protection" v={`${Number(r.slippageBps) / 100}%`} />}
           <Row k="Last update" v={new Date(r.updatedAt).toLocaleString()} />
         </VStack>
       </Panel>
@@ -140,9 +140,9 @@ function RequestDetail({ r, chainOf }: { r: BridgeRequest; chainOf: (id?: number
       <Panel>
         <Eyebrow mark="✦">Costs</Eyebrow>
         <VStack align="stretch" spacing={0}>
-          <Row k="Origin network gas" v={usd(originGas)} />
-          <Row k="Destination execution" v={usd(f.execution)} />
-          <Row k="Relay service" v={usd(f.service)} />
+          <Row k="Network fee (sending side)" v={usd(originGas)} />
+          <Row k="Network fee (receiving side)" v={usd(f.execution)} />
+          <Row k="Bridge fee" v={usd(f.service)} />
           {Number(f.swap ?? 0) !== 0 && <Row k="Swap impact" v={usd(f.swap)} hint={Number(f.swap) < 0 ? 'Negative means the swap came out better than quoted.' : undefined} />}
           {Number(f.app ?? 0) > 0 && <Row k="Service fee" v={usd(f.app)} />}
           <Row k="Total cost" v={usd(relayCost + originGas)} strong />

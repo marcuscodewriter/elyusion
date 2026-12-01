@@ -7,7 +7,7 @@ import { fonts, palette } from '../../theme';
 
 const COLUMNS = [
   { title: 'Rites', links: [{ name: 'Vault', to: '/vault' }, { name: 'Private swap', to: '/swap' }, { name: 'Private transfer', to: '/transfer' }, { name: 'Stealth', to: '/stealth' }] },
-  { title: 'Passage', links: [{ name: 'Bridge', to: '/bridge' }, { name: 'Codex', to: '/docs' }, { name: 'About', to: '/about' }] },
+  { title: 'Passage', links: [{ name: 'Bridge', to: '/bridge' }, { name: 'Analytics', to: '/analytics' }, { name: 'Codex', to: '/docs' }, { name: 'About', to: '/about' }] },
   { title: 'Fine print', links: [{ name: 'Terms', to: '/tos' }, { name: 'Privacy', to: '/privacy' }] },
 ];
 
@@ -27,7 +27,7 @@ export default function Footer() {
               “Quod tacitum velis nemini dixeris.”
             </Text>
             <Text fontSize="xs" color={palette.faint} lineHeight="1.7">
-              What you would keep secret, tell no one. Zero-knowledge privacy for {activeChain.name}, proven in your browser and settled on-chain.
+              What you would keep secret, tell no one. Private, self-custodial tools for {activeChain.name}.
             </Text>
             <TokenContract compact />
           </VStack>

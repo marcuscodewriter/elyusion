@@ -6,17 +6,17 @@ import { Reveal } from '../components/ui/Reveal';
 import { fonts, palette } from '../theme';
 
 const CARDS = [
-  { t: 'Why Elyusion', b: 'Public ledgers make every balance and payment visible forever. Elyusion brings optional, cryptographic privacy to Elysium so people and teams can transact without broadcasting their finances.' },
-  { t: 'Non-custodial', b: 'No accounts and no company holding deposits. Shielded keys are derived from your wallet signature and proofs are generated in your browser.' },
-  { t: 'Zero-knowledge core', b: 'A Groth16 UTXO circuit over BN254 with Poseidon hashing and a depth-20 Merkle tree (about a million notes per pool), two inputs and two outputs per transaction.' },
-  { t: 'Built for Elysium', b: "Elysium is an Arbitrum Orbit L2 settling to HyperEVM with HYPE as gas. Private swaps route through the chain's Uniswap V2, and every protocol fee settles in HYPE." },
-  { t: 'Open to every token', b: 'Anyone can open a shielded pool for any ERC-20 through the pool factory, with no deposit limits. Contracts are verifiable on-chain.' },
+  { t: 'Why Elyusion', b: 'On a public blockchain anyone can look up a wallet and see every balance and payment it has ever made. Elyusion gives you back the choice of what to share.' },
+  { t: 'You stay in control', b: 'There are no accounts and no company holding your money. Your wallet unlocks your vault, and everything private happens on your own device.' },
+  { t: 'Private by design', b: 'Elyusion uses proven cryptography to show the network that a transaction is valid without revealing who made it or how much moved.' },
+  { t: 'Made for Elysium', b: 'Every tool runs on the Elysium network, with fast confirmations and low fees paid in HYPE.' },
+  { t: 'Open to every token', b: 'Any token can be used. If one is not supported yet, anyone can add it in a single step.' },
 ];
 
 export default function AboutPage() {
   return (
     <PageShell maxW="container.lg">
-      <PageHeading mark="§ IV" eyebrow="The order" title="Of whom we speak softly" subtitle="A privacy suite for the Elysium network: self-custodial, proven locally, open to every token." />
+      <PageHeading mark="§ V" eyebrow="The order" title="Of whom we speak softly" subtitle="Privacy tools for the Elysium network. You stay in control, your secrets stay on your device, and every token is welcome." />
       <SimpleGrid columns={{ base: 1, md: 2 }} spacing={5}>
         {CARDS.map((c, i) => (
           <Reveal key={c.t} delay={(i % 2) * 0.1} h="full">

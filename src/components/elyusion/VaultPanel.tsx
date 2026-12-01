@@ -69,38 +69,38 @@ export default function VaultPanel() {
   const totals = useMemo(() => pools.map((p) => ({ pool: p, snap: snapshots[p.pool.toLowerCase()] })), [pools, snapshots]);
 
   const doShield = () =>
-    run('Shield', async (step) => {
+    run('Deposit', async (step) => {
       if (!pool || !account || !walletClient || !address || !shieldWei) throw new Error('Enter an amount');
       if (shieldWei <= 0n) throw new Error('Enter an amount');
-      if (params?.depositsPaused) throw new Error('Deposits are paused for this pool');
+      if (params?.depositsPaused) throw new Error('Deposits for this token are paused right now');
       if (params && params.depositLimit < NO_LIMIT && shieldWei > params.depositLimit) throw new Error(`Above the per-deposit limit of ${fmtUnits(params.depositLimit, pool.decimals)} ${pool.symbol}`);
-      step('Syncing pool…');
+      step('Updating your balance…');
       const fresh = await syncPool(publicClient, pool, account);
       if (pool.token !== zeroAddress) {
-        step('Approve token spend in your wallet…');
+        step('Allow the vault to use this token in your wallet…');
         await ensureAllowance(publicClient, walletClient, pool.token, address, pool.pool, shieldWei);
       }
-      step('Generating zero-knowledge proof…');
+      step('Preparing your private transaction… (a few seconds)');
       const built = await buildShield(fresh, account, shieldWei);
       step('Confirm the deposit in your wallet…');
       const hash = await submitDirect(publicClient, walletClient, address, pool, built);
       setShieldAmt('');
       await Promise.all([refresh(pool.pool), reloadPublic()]);
       return hash;
-    }, { success: 'Shielded successfully' });
+    }, { success: 'Deposited. Your tokens are now private.' });
 
   const doUnshield = () =>
-    run('Unshield', async (step) => {
+    run('Withdraw', async (step) => {
       if (!pool || !account || !unshieldWei || unshieldWei <= 0n) throw new Error('Enter an amount');
       if (!isAddress(recipient)) throw new Error('Enter a valid recipient address');
       const viaRelayer = useRelayer && !!relayer;
-      step('Syncing pool…');
+      step('Updating your balance…');
       const fresh = await syncPool(publicClient, pool, account);
-      step('Generating zero-knowledge proof…');
+      step('Preparing your private transaction… (a few seconds)');
       const built = await buildUnshield(fresh, account, recipient as Address, unshieldWei, viaRelayer ? { relayer: relayer!.address, fee } : {});
       let hash;
       if (viaRelayer) {
-        step('Relayer is submitting…');
+        step('Sending privately…');
         hash = await submitRelayed(publicClient, pool, built);
       } else {
         if (!walletClient || !address) throw new Error('Connect a wallet');
@@ -110,14 +110,14 @@ export default function VaultPanel() {
       setUnshieldAmt('');
       await Promise.all([refresh(pool.pool), reloadPublic()]);
       return hash;
-    }, { success: 'Withdrawn from the shielded pool' });
+    }, { success: 'Withdrawn' });
 
   const doConsolidate = () =>
-    run('Merge notes', async (step) => {
+    run('Combine balance', async (step) => {
       if (!pool || !account || !walletClient || !address) throw new Error('Connect a wallet');
-      step('Syncing pool…');
+      step('Updating your balance…');
       const fresh = await syncPool(publicClient, pool, account);
-      step('Generating zero-knowledge proof…');
+      step('Preparing your private transaction… (a few seconds)');
       const built = await buildConsolidate(fresh, account);
       step('Confirm in your wallet…');
       const hash = await submitDirect(publicClient, walletClient, address, pool, built);
@@ -130,11 +130,11 @@ export default function VaultPanel() {
       <Panel>
         <HStack justify="space-between" mb={4} flexWrap="wrap" gap={2}>
           <Box>
-            <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.25em" textTransform="uppercase" color={palette.gilt} mb={1}>Sealed holdings</Text>
+            <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.25em" textTransform="uppercase" color={palette.gilt} mb={1}>Your vault</Text>
             <Heading fontSize="2xl">Private balances</Heading>
           </Box>
           <Button size="sm" variant="subtle" leftIcon={<FaSync />} isLoading={syncing} onClick={() => refresh().catch(() => undefined)}>
-            Sync
+            Refresh
           </Button>
         </HStack>
         {syncError && (
@@ -148,13 +148,12 @@ export default function VaultPanel() {
             <Stat key={p.pool} bg="rgba(4, 8, 18, 0.5)" border="1px solid" borderColor={palette.border} borderRadius="xl" p={4} transition="border-color .3s" _hover={{ borderColor: palette.borderStrong }}>
               <StatLabel fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.2em" color={palette.muted}>{p.symbol}</StatLabel>
               <StatNumber fontFamily={fonts.display} fontWeight={500} fontSize="3xl" lineHeight="1.2">{fmtUnits(s?.balance ?? 0n, p.decimals, 6)}</StatNumber>
-              <Text fontSize="xs" color={palette.faint}>{s ? `${s.unspent.length} note${s.unspent.length === 1 ? '' : 's'}` : 'not synced'}</Text>
             </Stat>
           ))}
         </SimpleGrid>
         {account && (
           <Box mt={4}>
-            <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.2em" textTransform="uppercase" color={palette.muted} mb={2}>Your shielded address · share it to receive</Text>
+            <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.2em" textTransform="uppercase" color={palette.muted} mb={2}>Your private address · share it so others can send to you</Text>
             <HStack>
               <Input readOnly value={account.address} fontFamily="mono" fontSize="xs" />
               <Button size="sm" variant="subtle" onClick={onCopy} leftIcon={<FaCopy />}>{hasCopied ? 'Copied' : 'Copy'}</Button>
@@ -166,19 +165,19 @@ export default function VaultPanel() {
       <Panel>
         <Tabs variant="elyu" isFitted>
           <TabList>
-            <Tab>Shield</Tab>
-            <Tab>Unshield</Tab>
+            <Tab>Deposit</Tab>
+            <Tab>Withdraw</Tab>
           </TabList>
           <TabPanels>
             <TabPanel px={0}>
               <VStack align="stretch" spacing={4}>
                 <FormControl>
-                  <FormLabel fontSize="sm" color="#8a98b8">Asset</FormLabel>
-                  <PoolPicker value={pool} onChange={setPool} />
+                  <FormLabel fontSize="sm" color="#8a98b8">Token</FormLabel>
+                  <PoolPicker value={pool} onChange={setPool} source="wallet" />
                 </FormControl>
                 <FormControl>
                   <FormLabel fontSize="sm" color="#8a98b8">
-                    Amount <Text as="span" color="#56637f">(wallet: {fmtUnits(publicBalance, pool?.decimals ?? 18, 6)} {pool?.symbol})</Text>
+                    Amount <Text as="span" color="#56637f">(in your wallet: {fmtUnits(publicBalance, pool?.decimals ?? 18, 6)} {pool?.symbol})</Text>
                   </FormLabel>
                   <AmountInput
                     value={shieldAmt}
@@ -191,44 +190,44 @@ export default function VaultPanel() {
                       setShieldAmt((Number(max) / 10 ** pool.decimals).toString());
                     }}
                   />
-                  {params && pool && params.depositLimit < NO_LIMIT && <Text fontSize="xs" color="#56637f" mt={1}>Per-deposit limit: {fmtUnits(params.depositLimit, pool.decimals)} {pool.symbol}</Text>}
+                  {params && pool && params.depositLimit < NO_LIMIT && <Text fontSize="xs" color="#56637f" mt={1}>Most you can deposit at once: {fmtUnits(params.depositLimit, pool.decimals)} {pool.symbol}</Text>}
                 </FormControl>
                 <Button onClick={doShield} isLoading={pending} loadingText={status || 'Working…'} isDisabled={!shieldWei || shieldWei === 0n}>
-                  Shield {pool?.symbol}
+                  Deposit {pool?.symbol}
                 </Button>
                 <Text fontSize="xs" color="#56637f">
-                  Deposits are public (everyone can see you deposited). Once inside, balances, transfers and swaps are private.
+                  Others can see that you made a deposit. Everything you do after that stays private.
                 </Text>
               </VStack>
             </TabPanel>
             <TabPanel px={0}>
               <VStack align="stretch" spacing={4}>
                 <FormControl>
-                  <FormLabel fontSize="sm" color="#8a98b8">Asset</FormLabel>
-                  <PoolPicker value={pool} onChange={setPool} />
+                  <FormLabel fontSize="sm" color="#8a98b8">Token</FormLabel>
+                  <PoolPicker value={pool} onChange={setPool} source="vault" />
                 </FormControl>
                 <FormControl>
-                  <FormLabel fontSize="sm" color="#8a98b8">Amount <Text as="span" color="#56637f">(private: {fmtUnits(snap?.balance ?? 0n, pool?.decimals ?? 18, 6)} {pool?.symbol})</Text></FormLabel>
+                  <FormLabel fontSize="sm" color="#8a98b8">Amount <Text as="span" color="#56637f">(in your vault: {fmtUnits(snap?.balance ?? 0n, pool?.decimals ?? 18, 6)} {pool?.symbol})</Text></FormLabel>
                   <AmountInput value={unshieldAmt} onChange={setUnshieldAmt} decimals={pool?.decimals} />
                 </FormControl>
                 <FormControl>
-                  <FormLabel fontSize="sm" color="#8a98b8">Recipient (any address - a fresh one is best for privacy)</FormLabel>
+                  <FormLabel fontSize="sm" color="#8a98b8">Send to (a brand-new address keeps you most private)</FormLabel>
                   <Input value={recipient} onChange={(e) => setRecipient(e.target.value.trim())} fontFamily="mono" fontSize="sm" placeholder="0x…" />
                 </FormControl>
                 {pool && <RelayerToggle available={!!relayer} checked={useRelayer} onChange={setUseRelayer} fee={fee} pool={pool} />}
                 {params && pool && unshieldWei ? (
                   <Text fontSize="xs" color="#8a98b8">
-                    Protocol fee {Number(params.protocolFeeBps) / 100}%: {fmtUnits(protocolFee, pool.decimals, 6)} {pool.symbol} · recipient receives{' '}
+                    Fee {Number(params.protocolFeeBps) / 100}% ({fmtUnits(protocolFee, pool.decimals, 6)} {pool.symbol}) · they receive{' '}
                     {fmtUnits(unshieldWei - protocolFee, pool.decimals, 6)} {pool.symbol}
-                    {useRelayer && relayer ? ` · relayer fee ${fmtUnits(fee, pool.decimals, 6)} ${pool.symbol} (from your private balance)` : ''}
+                    {useRelayer && relayer ? ` · delivery ${fmtUnits(fee, pool.decimals, 6)} ${pool.symbol}` : ''}
                   </Text>
                 ) : null}
                 <Button onClick={doUnshield} isLoading={pending} loadingText={status || 'Working…'} isDisabled={!unshieldWei || unshieldWei === 0n}>
-                  Unshield {pool?.symbol}
+                  Withdraw {pool?.symbol}
                 </Button>
                 {snap && snap.unspent.length > 1 && (
                   <Button size="sm" variant="subtle" onClick={doConsolidate} isDisabled={pending}>
-                    Merge notes ({snap.unspent.length}) - needed if a large withdrawal fails
+                    Large withdrawal not going through? Combine your balance
                   </Button>
                 )}
               </VStack>

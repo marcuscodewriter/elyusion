@@ -6,10 +6,10 @@ import PageShell from '../components/ui/PageShell';
 import { palette } from '../theme';
 
 const HEADINGS: Record<string, { mark: string; eyebrow: string; title: string; subtitle: string }> = {
-  vault: { mark: '§ I', eyebrow: 'The vault', title: 'Hold in silence', subtitle: 'Shield any token, then withdraw to any address without leaving a trail. Every proof is generated in your browser.' },
-  swap: { mark: '§ II', eyebrow: 'The exchange', title: 'Trade without a trace', subtitle: "One shielded asset becomes another through Elysium's Uniswap V2, in a single transaction that links neither side." },
-  transfer: { mark: '§ III', eyebrow: 'The whisper', title: 'Pass it quietly', subtitle: 'Send to another shielded address. The amount stays hidden and nothing on-chain ties you together.' },
-  stealth: { mark: '§ IV', eyebrow: 'The mask', title: 'A new face each time', subtitle: 'Publish one meta-address and receive every payment at a fresh, unlinkable stealth address.' },
+  vault: { mark: '§ I', eyebrow: 'The vault', title: 'Hold in silence', subtitle: 'Deposit any token privately, then withdraw it to any address whenever you like. No one can connect the two.' },
+  swap: { mark: '§ II', eyebrow: 'The exchange', title: 'Trade without a trace', subtitle: 'Trade one token in your vault for another. It happens in one private step that cannot be traced back to you.' },
+  transfer: { mark: '§ III', eyebrow: 'The whisper', title: 'Pass it quietly', subtitle: 'Send tokens from your vault to another member. The amount stays hidden and nothing ties you together.' },
+  stealth: { mark: '§ IV', eyebrow: 'The mask', title: 'A new face each time', subtitle: 'Get paid at a brand-new address every time, so your payments can never be added up.' },
 };
 
 export default function ElyusionPage() {
@@ -23,7 +23,7 @@ export default function ElyusionPage() {
       <HStack mt={10} spacing={3} justify="center" align="flex-start" maxW="560px" mx="auto">
         <Box mt="7px" w="5px" h="5px" borderRadius="full" bg={palette.warning} flexShrink={0} boxShadow={`0 0 8px ${palette.warning}`} />
         <Text fontSize="xs" color={palette.faint} lineHeight="1.7">
-          Start with small amounts. Your shielded keys come from your wallet signature, so the same wallet always recovers the same funds.
+          Start with small amounts. Your vault is tied to your wallet, so the same wallet always unlocks the same funds.
         </Text>
       </HStack>
     </PageShell>

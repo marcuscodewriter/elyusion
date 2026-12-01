@@ -242,7 +242,7 @@ function TokenRow({ chain, token, balance, balanceLoading, active, onPick }: { c
             {token.symbol}
           </Text>
           {token.verified === false && (
-            <Tooltip label="Not verified by Relay. Check the contract address before you trade." hasArrow>
+            <Tooltip label="Unverified token. Double-check the address before you trade." hasArrow>
               <Badge colorScheme="orange" variant="subtle" fontSize="9px">
                 Unverified
               </Badge>

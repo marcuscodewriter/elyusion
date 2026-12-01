@@ -200,7 +200,7 @@ export default function BridgeWidget() {
         useDepositAddress: true,
       });
       const step = q.steps.find((st) => st.depositAddress);
-      if (!step?.depositAddress) throw new Error('This route cannot use a deposit address. Try another token, or connect a wallet.');
+      if (!step?.depositAddress) throw new Error('This pair can only be sent from a connected wallet. Try another token, or connect a wallet.');
       const next: DepositOrder = {
         depositAddress: step.depositAddress,
         requestId: step.requestId,
@@ -279,14 +279,14 @@ export default function BridgeWidget() {
         <Popover placement="bottom-end">
           <PopoverTrigger>
             <Button size="xs" variant="ghost" leftIcon={<FaCog size={11} />} color={palette.muted} fontWeight={500}>
-              {slippage ? `${Number(slippage) / 100}%` : 'Auto'} slippage
+              Price protection · {slippage ? `${Number(slippage) / 100}%` : 'Auto'}
             </Button>
           </PopoverTrigger>
           <PopoverContent bg={palette.surfaceSolid} borderColor={palette.border} w="260px">
             <PopoverArrow bg={palette.surfaceSolid} />
             <PopoverBody p={4}>
               <Text fontSize="xs" color={palette.muted} mb={3}>
-                Max price movement before the trade reverts. Auto lets Relay pick a safe value for the route.
+                How far the price may move before your transfer is cancelled and refunded. Auto picks a safe amount for you.
               </Text>
               <HStack spacing={1.5}>
                 {SLIPPAGE.map((s) => (
@@ -311,7 +311,7 @@ export default function BridgeWidget() {
               if (!isConnected) openConnectModal?.();
             }}
           >
-            Wallet
+            Use my wallet
           </ModeButton>
           <ModeButton
             active={depositMode}
@@ -322,7 +322,7 @@ export default function BridgeWidget() {
               setCustomRecipient('');
             }}
           >
-            Deposit address
+            Send from anywhere
           </ModeButton>
         </HStack>
       )}
@@ -474,12 +474,12 @@ export default function BridgeWidget() {
               <Collapse in={details.isOpen} animateOpacity>
                 <VStack align="stretch" spacing={2} px={4} pb={4} pt={1} fontSize="xs">
                   <Detail k="Network fee" v={fees?.gas ? `${usd(fees.gas.amountUsd) || '$0.00'} · ${fmtNumber(fees.gas.amountFormatted ?? 0, 6)} ${fees.gas.currency?.symbol ?? ''}` : '—'} />
-                  <Detail k="Relay fee" v={usd(fees?.relayer?.amountUsd) || '$0.00'} hint="Covers destination gas and the solver that fills your order." />
+                  <Detail k="Bridge fee" v={usd(fees?.relayer?.amountUsd) || '$0.00'} hint="Covers delivering your tokens on the other side." />
                   {Number(fees?.app?.amountUsd ?? 0) > 0 && <Detail k="Service fee" v={usd(fees?.app?.amountUsd)} />}
                   <Detail k="Price impact" v={`${impact.toFixed(2)}%`} warn={impact < -3} />
-                  <Detail k="Max slippage" v={quote.details.slippageTolerance?.destination?.percent ? `${quote.details.slippageTolerance.destination.percent}%` : 'Auto'} />
+                  <Detail k="Price protection" v={quote.details.slippageTolerance?.destination?.percent ? `${quote.details.slippageTolerance.destination.percent}%` : 'Auto'} />
                   {minOut && <Detail k="Minimum received" v={`${fmtNumber(minOut, 6)} ${to?.token.symbol}`} />}
-                  <Detail k="Route" v={`${fromChain?.name} → ${toChain?.name} via Relay`} />
+                  <Detail k="Route" v={`${fromChain?.name} → ${toChain?.name}`} />
                 </VStack>
               </Collapse>
             </Box>

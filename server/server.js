@@ -9,7 +9,10 @@ import { config } from './src/config.js';
 import { startIndexer, getCommitments } from './src/indexer.js';
 import { HttpError, relay, relayerBalance, relayerInfo } from './src/relayer.js';
 import { settleStatus } from './src/settle.js';
-import { bridgeChains, bridgeCurrencies, bridgeDeposits, bridgeInfo, bridgeHistory, bridgeQuote, bridgeRequest, bridgeStatus, bridgeSubmitSignature } from './src/bridge.js';
+import { startAnalytics, analyticsSummary } from './src/analytics.js';
+import { walletTokens } from './src/explorer.js';
+import { sponsorCollect, sponsorInfo } from './src/sponsor.js';
+import { resolveFeeRecipient, bridgeChains, bridgeCurrencies, bridgeDeposits, bridgeInfo, bridgeHistory, bridgeQuote, bridgeRequest, bridgeStatus, bridgeSubmitSignature } from './src/bridge.js';
 
 const app = express();
 app.set('trust proxy', 1); // behind nginx / a PaaS load balancer
@@ -35,6 +38,20 @@ app.get('/api/pools/:pool/commitments', limiter(240), (req, res) => {
   if (!out) return res.status(404).json({ error: 'Pool is not indexed' });
   res.json(out);
 });
+
+// ---- public analytics (aggregate totals only) ---------------------------------------------------
+app.get('/api/analytics', limiter(120), wrap(async (_req, res) => res.set('Cache-Control', 'public, max-age=30').json(await analyticsSummary())));
+
+// ---- tokens held by a wallet (for the token pickers); nothing is stored ---------------------------
+app.get('/api/wallet/tokens', limiter(60), wrap(async (req, res) => {
+  const address = String(req.query.address ?? '');
+  if (!isAddress(address)) return res.status(400).json({ error: 'Invalid address' });
+  res.set('Cache-Control', 'private, no-store').json({ tokens: await walletTokens(address) });
+}));
+
+// ---- gas help for collecting tokens from stealth addresses ----------------------------------------
+app.get('/api/stealth/sponsor', (_req, res) => res.json(sponsorInfo()));
+app.post('/api/stealth/sponsor', limiter(6), wrap(async (req, res) => res.json(await sponsorCollect(req.body))));
 
 // ---- bridge (Relay proxy) ----------------------------------------------------------------------
 if (config.bridge.enabled) {
@@ -76,5 +93,13 @@ app.listen(config.port, config.host, () => {
       .catch((e) => console.warn(`  could not read relayer balance: ${e.shortMessage || e.message}`));
   }
   settleStatus().then((s) => console.log(`  fees: ${s}`));
+  if (config.bridge.enabled && config.bridge.appFeeBps > 0) {
+    if (!config.bridge.apiKey) console.warn('  bridge fee: OFF (RELAY_API_KEY is required for app fees)');
+    else
+      resolveFeeRecipient().then((r) =>
+        r ? console.log(`  bridge fee ${config.bridge.appFeeBps / 100}% -> ${r}`) : console.warn('  bridge fee: OFF (set RELAY_FEE_RECIPIENT or TREASURY_ADDRESS)'),
+      );
+  }
   startIndexer();
+  startAnalytics();
 });

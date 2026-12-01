@@ -37,6 +37,9 @@ export function errorMessage(e: unknown): string {
   if (!e) return 'Unknown error';
   const err = e as { shortMessage?: string; message?: string; details?: string; reason?: string };
   const msg = err.shortMessage || err.reason || err.details || err.message || String(e);
+  if (/user (rejected|denied|cancel)|rejected the request|request rejected/i.test(msg)) return 'You cancelled the request in your wallet.';
+  if (/insufficient funds/i.test(msg)) return 'Not enough HYPE in your wallet to cover the network fee.';
+  if (/chain mismatch|does not match the target chain/i.test(msg)) return 'Your wallet is on a different network. Switch networks and try again.';
   // viem appends long "Request Arguments / Version" blocks; keep the first line only.
   return msg.split('\n')[0]!.slice(0, 300);
 }

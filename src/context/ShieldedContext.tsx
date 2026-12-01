@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAccount, usePublicClient, useSignMessage, useWalletClient } from 'wagmi';
 import { erc20Abi, getAddress, isAddress, zeroAddress, type Address, type PublicClient } from 'viem';
-import { poolFactoryAbi } from '../abi';
+import { poolFactoryAbi, shieldedPoolAbi } from '../abi';
 import { contracts, type PoolConfig } from '../config/contracts';
 import { ACCOUNT_SIGN_MESSAGE } from '../lib/shielded/constants';
 import { deriveAccount, type ShieldedAccount } from '../lib/shielded/account';
@@ -56,7 +56,11 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
   const [syncError, setSyncError] = useState<string>();
   const [relayer, setRelayer] = useState<RelayerInfo | null>(null);
   const [custom, setCustom] = useState<PoolConfig[]>(loadCustomPools);
-  const pools = useMemo(() => [...contracts.pools, ...custom], [custom]);
+  const [opened, setOpened] = useState<PoolConfig[]>([]);
+  const pools = useMemo(
+    () => [...contracts.pools, ...custom, ...opened].filter((p, i, all) => all.findIndex((x) => x.pool.toLowerCase() === p.pool.toLowerCase()) === i),
+    [custom, opened],
+  );
   const poolsRef = useRef(pools);
   poolsRef.current = pools;
   const accountRef = useRef<ShieldedAccount>();
@@ -65,6 +69,39 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     getRelayerInfo().then(setRelayer);
   }, []);
+
+  // Every pool anyone has opened through the factory, so all supported tokens show up in the pickers.
+  useEffect(() => {
+    const factory = contracts.poolFactory;
+    if (!factory || !publicClient) return;
+    let cancelled = false;
+    (async () => {
+      const count = await publicClient.readContract({ address: factory, abi: poolFactoryAbi, functionName: 'poolCount' });
+      if (count === 0n) return;
+      const list = await publicClient.readContract({ address: factory, abi: poolFactoryAbi, functionName: 'listPools', args: [0n, count > 500n ? 500n : count] });
+      const tokens = await publicClient.multicall({ allowFailure: true, contracts: list.map((pool) => ({ address: pool, abi: shieldedPoolAbi, functionName: 'token' }) as const) });
+      const found = list.map((pool, i) => ({ pool, token: tokens[i]?.status === 'success' ? (tokens[i]!.result as Address) : undefined })).filter((x): x is { pool: Address; token: Address } => !!x.token);
+      const erc20s = found.filter((f) => f.token !== zeroAddress);
+      const meta = await publicClient.multicall({
+        allowFailure: true,
+        contracts: erc20s.flatMap((f) => [
+          { address: f.token, abi: erc20Abi, functionName: 'symbol' } as const,
+          { address: f.token, abi: erc20Abi, functionName: 'name' } as const,
+          { address: f.token, abi: erc20Abi, functionName: 'decimals' } as const,
+        ]),
+      });
+      const cfgs: PoolConfig[] = found.map((f) => {
+        if (f.token === zeroAddress) return { symbol: 'HYPE', name: 'HYPE', token: zeroAddress, decimals: 18, pool: f.pool };
+        const i = erc20s.indexOf(f) * 3;
+        const val = (k: number) => (meta[i + k]?.status === 'success' ? meta[i + k]!.result : undefined);
+        return { symbol: String(val(0) ?? 'TOKEN').slice(0, 12), name: String(val(1) ?? 'Token'), token: f.token, decimals: Number(val(2) ?? 18), pool: f.pool };
+      });
+      if (!cancelled) setOpened(cfgs);
+    })().catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [publicClient]);
 
   // Lock when the wallet changes or disconnects.
   const lastAddress = useRef<string | undefined>(address);
@@ -101,6 +138,10 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
     [publicClient],
   );
 
+  useEffect(() => {
+    if (accountRef.current && opened.length) refresh().catch(() => undefined);
+  }, [opened, refresh]);
+
   const unlock = useCallback(async () => {
     if (!isConnected) return undefined;
     setUnlocking(true);
@@ -124,7 +165,7 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
       const existing = poolsRef.current.find((p) => p.token.toLowerCase() === token.toLowerCase());
       if (existing) return existing;
       const factory = contracts.poolFactory;
-      if (!factory) throw new Error('The pool factory is not configured');
+      if (!factory) throw new Error('Adding tokens is not available yet');
       const pool = await publicClient.readContract({ address: factory, abi: poolFactoryAbi, functionName: 'poolFor', args: [token] });
       if (pool === zeroAddress) return undefined;
       const read = (functionName: 'symbol' | 'name' | 'decimals') => publicClient.readContract({ address: token, abi: erc20Abi, functionName });
@@ -158,7 +199,7 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
       const hash = await walletClient.writeContract(request);
       await publicClient.waitForTransactionReceipt({ hash });
       const cfg = await addToken(token);
-      if (!cfg) throw new Error('Pool creation did not register. Please retry.');
+      if (!cfg) throw new Error('Adding the token did not go through. Please try again.');
       return cfg;
     },
     [publicClient, walletClient, addToken],

@@ -10,6 +10,7 @@ const BridgePage = lazy(() => import('./pages/BridgePage'));
 const BridgeTxPage = lazy(() => import('./pages/BridgeTxPage'));
 const DocsPage = lazy(() => import('./pages/DocsPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 const TermsOfServicePage = lazy(() => import('./pages/TermsOfServicePage'));
 const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
 
@@ -27,6 +28,7 @@ export default function App() {
           <Route path="/bridge/tx/:id" element={<BridgeTxPage />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route path="/docs/:slug" element={<DocsPage />} />
+          <Route path="/analytics" element={<AnalyticsPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/tos" element={<TermsOfServicePage />} />
           <Route path="/privacy" element={<PrivacyPage />} />

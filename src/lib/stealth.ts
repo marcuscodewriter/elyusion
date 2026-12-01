@@ -38,7 +38,7 @@ function pointToAddress(p: typeof G): Address {
 
 function parseMeta(meta: Hex) {
   const bytes = hexToBytes(meta);
-  if (bytes.length !== 66) throw new Error('Recipient has not registered a stealth meta-address');
+  if (bytes.length !== 66) throw new Error('That wallet has not turned on private receiving yet');
   return {
     spend: secp256k1.ProjectivePoint.fromHex(bytes.slice(0, 33)),
     view: secp256k1.ProjectivePoint.fromHex(bytes.slice(33)),

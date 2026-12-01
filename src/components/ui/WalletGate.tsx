@@ -2,7 +2,7 @@ import { Alert, AlertIcon, Box, Button, Heading, Text, VStack } from '@chakra-ui
 import type { ReactNode } from 'react';
 import { useChainGuard } from '../../hooks/useChainGuard';
 import { activeChain } from '../../config/chains';
-import { fonts, palette } from '../../theme';
+import { palette } from '../../theme';
 import Panel from './Panel';
 import Sigil from './Sigil';
 import { WalletButton } from './Header';
@@ -57,8 +57,7 @@ export function NotDeployed({ what }: { what: string }) {
     <Alert status="warning">
       <AlertIcon />
       <Text fontSize="sm">
-        {what} is not configured for {activeChain.name} yet. Deploy the contracts (see DEPLOYMENT_GUIDE.md) and set the addresses in
-        <Text as="code" fontFamily={fonts.mono}> src/config/deployments.json </Text>or the <Text as="code" fontFamily={fonts.mono}>VITE_*_ADDRESS</Text> variables.
+        {what} is not available on {activeChain.name} yet. Please check back soon.
       </Text>
     </Alert>
   );
