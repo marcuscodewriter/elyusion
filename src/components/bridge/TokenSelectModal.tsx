@@ -8,7 +8,6 @@ import {
   Input,
   InputGroup,
   InputLeftElement,
-  Link,
   Modal,
   ModalBody,
   ModalCloseButton,
@@ -21,10 +20,10 @@ import {
   VStack,
   useClipboard,
 } from '@chakra-ui/react';
-import { FaCheck, FaCopy, FaExternalLinkAlt, FaSearch } from 'react-icons/fa';
+import { FaCheck, FaCopy, FaSearch } from 'react-icons/fa';
 import { formatUnits } from 'viem';
 import { activeChain } from '../../config/chains';
-import { explorerAddress, isNative, tokenKey, type BridgeChain, type BridgeCurrency } from '../../lib/bridge';
+import { isNative, tokenKey, type BridgeChain, type BridgeCurrency } from '../../lib/bridge';
 import { fmtNumber, shortAddress } from '../../lib/format';
 import { fonts, palette } from '../../theme';
 import { useBalances, useChainTokens } from './hooks';
@@ -217,7 +216,6 @@ function TokenRow({ chain, token, balance, balanceLoading, active, onPick }: { c
   const native = isNative(chain, token.address);
   const { hasCopied, onCopy } = useClipboard(token.address);
   const amount = balance !== undefined ? Number(formatUnits(balance, token.decimals)) : undefined;
-  const link = native ? undefined : explorerAddress(chain, token.address);
   return (
     <Flex
       role="button"
@@ -268,9 +266,6 @@ function TokenRow({ chain, token, balance, balanceLoading, active, onPick }: { c
               <Tooltip label={hasCopied ? 'Copied' : 'Copy address'} hasArrow>
                 <IconButton aria-label="Copy address" icon={hasCopied ? <FaCheck size={9} /> : <FaCopy size={9} />} size="xs" variant="ghost" minW="20px" h="20px" onClick={onCopy} color={palette.faint} />
               </Tooltip>
-              {link && (
-                <IconButton as={Link} href={link} isExternal aria-label="View on explorer" icon={<FaExternalLinkAlt size={9} />} size="xs" variant="ghost" minW="20px" h="20px" color={palette.faint} />
-              )}
             </HStack>
           )}
         </HStack>

@@ -1,6 +1,6 @@
 // Thin proxy over the Relay API (https://docs.relay.link) so the API key stays on the server.
 // Only the fields the bridge UI needs are forwarded; everything else is dropped.
-import { isAddress } from 'viem';
+import { isAddress, verifyMessage } from 'viem';
 import { config } from './config.js';
 import { HttpError } from './errors.js';
 
@@ -126,6 +126,91 @@ export async function bridgeQuote(b = {}) {
 export async function bridgeStatus(requestId) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(String(requestId ?? ''))) throw new HttpError(400, 'Invalid requestId');
   return relayFetch('/intents/status/v3', { query: { requestId } });
+}
+
+// ---- history / lookup (requests/v3 needs the API key) ---------------------------------------------
+const slimAmount = (c) =>
+  c?.currency && {
+    chainId: Number(c.currency.chainId),
+    symbol: c.currency.symbol,
+    name: c.currency.name,
+    address: c.currency.address,
+    decimals: c.currency.decimals,
+    logoURI: c.currency.metadata?.logoURI,
+    amount: c.amountFormatted,
+    amountUsd: c.amountUsd,
+  };
+
+const slimTx = (t) => ({ hash: t.txHash ?? t.hash ?? null, chainId: Number(t.chainId), timestamp: t.timestamp ?? null, status: t.status ?? null, block: t.block ?? null, feeUsd: t.feeUsd ?? null });
+
+const usdCost = (f) => (f?.usd !== undefined ? String(-Number(f.usd)) : undefined);
+
+function slimRequest(r) {
+  const d = r.data ?? {};
+  const route = d.route?.actual?.origin ? d.route.actual : d.route?.quoted ?? {};
+  const fees = d.fees?.actual ?? d.fees?.quoted ?? {};
+  return {
+    id: r.id,
+    status: r.status,
+    type: r.requestType ?? null,
+    user: r.user,
+    recipient: r.recipient,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    from: slimAmount(route.origin?.inputCurrency),
+    to: slimAmount(route.destination?.outputCurrency),
+    slippageBps: d.slippageTolerance ?? null,
+    timeEstimate: d.timeEstimate ?? null,
+    failReason: d.failReason ?? null,
+    refundFailReason: d.refundFailReason ?? null,
+    feesUsd: { execution: usdCost(fees.execution), service: usdCost(fees.platform), swap: usdCost(fees.swap), app: usdCost(fees.app) },
+    inTxs: (d.inTxs ?? []).map(slimTx).filter((t) => t.hash),
+    outTxs: (d.outTxs ?? []).map(slimTx).filter((t) => t.hash),
+  };
+}
+
+const REQUEST_ID = /^0x[0-9a-fA-F]{64}$/;
+const HISTORY_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Must match `historyMessage` in src/lib/bridge.ts byte for byte. */
+const historyMessage = (address, issuedAt) => `Elyusion\nView my bridge history\n\nWallet: ${address.toLowerCase()}\nIssued: ${issuedAt}`;
+
+const requireKey = () => {
+  if (!rc.apiKey) throw new HttpError(503, 'Bridge history needs RELAY_API_KEY on the server');
+};
+
+const pageParams = (src) => ({
+  limit: Math.min(Math.max(Number(src.limit) || 10, 1), 20),
+  continuation: typeof src.continuation === 'string' && src.continuation.length < 600 ? src.continuation : undefined,
+  sortBy: 'createdAt',
+  sortDirection: 'desc',
+  includePendingRequests: true,
+});
+
+const page = (data) => ({ requests: (data.requests ?? []).map(slimRequest), continuation: data.continuation ?? null });
+
+/** Lookup by bridge (request) ID only. Hashes and addresses are deliberately not searchable. */
+export async function bridgeRequest(query = {}) {
+  requireKey();
+  const id = String(query.id ?? '').trim();
+  if (!REQUEST_ID.test(id)) throw new HttpError(400, 'Enter a valid bridge ID');
+  const data = await relayFetch('/requests/v3', { query: { ...pageParams({ limit: 1 }), id } });
+  return page({ requests: (data.requests ?? []).filter((r) => r.id?.toLowerCase() === id.toLowerCase()) });
+}
+
+/** A wallet's own history, gated by a signed message proving the caller controls that wallet. */
+export async function bridgeHistory(body = {}) {
+  requireKey();
+  const { address, issuedAt, signature } = body;
+  if (typeof address !== 'string' || !isAddress(address)) throw new HttpError(400, 'Invalid address');
+  if (typeof signature !== 'string' || !/^0x[0-9a-fA-F]+$/.test(signature) || signature.length > 2000) throw new HttpError(400, 'Invalid signature');
+  const issued = typeof issuedAt === 'string' ? Date.parse(issuedAt) : NaN;
+  const age = Date.now() - issued;
+  if (!Number.isFinite(issued) || age > HISTORY_TTL_MS || age < -5 * 60 * 1000) throw new HttpError(401, 'Signature expired, sign again to view your bridges');
+  const ok = await verifyMessage({ address, message: historyMessage(address, issuedAt), signature }).catch(() => false);
+  if (!ok) throw new HttpError(401, 'Signature does not match this wallet');
+  const data = await relayFetch('/requests/v3', { query: { ...pageParams(body), user: address } });
+  return page(data);
 }
 
 // Signature steps (permits / authorizations) post the signed payload back to Relay.

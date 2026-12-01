@@ -1,4 +1,5 @@
 import { createPublicClient, createWalletClient, custom, defineChain, erc20Abi, http, type Address, type Chain, type EIP1193Provider, type Hex, type PublicClient } from 'viem';
+import { isAxiosError } from 'axios';
 import { api } from './api';
 
 // ---- types (subset of the Relay API that the bridge UI uses) ----------------------------------------
@@ -86,6 +87,51 @@ export interface StatusResponse {
   failReason?: string;
 }
 
+export interface RequestAmount {
+  chainId: number;
+  symbol: string;
+  name?: string;
+  address: string;
+  decimals: number;
+  logoURI?: string;
+  amount?: string;
+  amountUsd?: string;
+}
+
+export interface RequestTx {
+  hash: string;
+  chainId: number;
+  timestamp: number | null;
+  status: string | null;
+  block: number | null;
+  feeUsd: string | null;
+}
+
+/** A bridge as recorded by Relay, trimmed by the Elyusion server. */
+export interface BridgeRequest {
+  id: string;
+  status: string;
+  type: string | null;
+  user: string;
+  recipient: string;
+  createdAt: string;
+  updatedAt: string;
+  from?: RequestAmount;
+  to?: RequestAmount;
+  slippageBps: string | null;
+  timeEstimate: number | null;
+  failReason: string | null;
+  refundFailReason: string | null;
+  feesUsd: { execution?: string; service?: string; swap?: string; app?: string };
+  inTxs: RequestTx[];
+  outTxs: RequestTx[];
+}
+
+export interface RequestPage {
+  requests: BridgeRequest[];
+  continuation: string | null;
+}
+
 // ---- API (all calls go through the Elyusion server, which holds the Relay key) ------------------------
 const errText = (e: unknown) => {
   const r = (e as { response?: { data?: { error?: string; message?: string } } })?.response?.data;
@@ -96,14 +142,28 @@ async function call<T>(p: Promise<{ data: T }>): Promise<T> {
   try {
     return (await p).data;
   } catch (e) {
-    throw new Error(errText(e));
+    throw Object.assign(new Error(errText(e)), { status: isAxiosError(e) ? e.response?.status : undefined });
   }
 }
+
+export const errorStatus = (e: unknown) => (e as { status?: number } | null)?.status;
 
 export const fetchBridgeChains = () => call<BridgeChain[]>(api.get('/bridge/chains'));
 export const fetchCurrencies = (body: { chainIds: number[]; term?: string; address?: string; limit?: number }) =>
   call<BridgeCurrency[]>(api.post('/bridge/currencies', body));
 export const fetchQuote = (body: QuoteRequest, signal?: AbortSignal) => call<Quote>(api.post('/bridge/quote', body, { signal }));
+export const fetchRequest = (id: string) => call<RequestPage>(api.get('/bridge/request', { params: { id } }));
+
+/** Signed once per wallet to prove ownership before the server returns its bridge history. Must match the server copy. */
+export const historyMessage = (address: string, issuedAt: string) => `Elyusion\nView my bridge history\n\nWallet: ${address.toLowerCase()}\nIssued: ${issuedAt}`;
+
+export interface HistoryProof {
+  address: string;
+  issuedAt: string;
+  signature: string;
+}
+
+export const fetchHistory = (proof: HistoryProof, params: { limit?: number; continuation?: string } = {}) => call<RequestPage>(api.post('/bridge/history', { ...proof, ...params }));
 export const fetchStatus = (requestId: string) => call<StatusResponse>(api.get('/bridge/status', { params: { requestId } }));
 
 // ---- chains & clients ------------------------------------------------------------------------------
@@ -139,8 +199,6 @@ export function publicClientFor(c: BridgeChain): PublicClient {
   return client;
 }
 
-export const explorerTx = (c: BridgeChain | undefined, hash: string) => (c?.explorerUrl ? `${c.explorerUrl.replace(/\/$/, '')}/tx/${hash}` : undefined);
-export const explorerAddress = (c: BridgeChain | undefined, addr: string) => (c?.explorerUrl ? `${c.explorerUrl.replace(/\/$/, '')}/address/${addr}` : undefined);
 
 /** Balances for a list of tokens on one chain. Missing entries mean the read failed. */
 export async function readBalances(chain: BridgeChain, owner: Address, tokens: { address: string }[]): Promise<Record<string, bigint>> {
@@ -355,3 +413,22 @@ export async function executeQuote({ quote, provider, account, chains, onProgres
     throw Object.assign(new Error(progress.error), { progress });
   }
 }
+
+// ---- request status (history / detail views) -------------------------------------------------------
+export type StatusTone = 'success' | 'danger' | 'warning' | 'pending';
+
+const STATUS: Record<string, { label: string; tone: StatusTone; text: string }> = {
+  success: { label: 'Arrived', tone: 'success', text: 'Funds were delivered on the destination chain.' },
+  failure: { label: 'Failed', tone: 'danger', text: 'The bridge could not be completed.' },
+  refund: { label: 'Refunded', tone: 'warning', text: 'The deposit was returned on the origin chain.' },
+  refunded: { label: 'Refunded', tone: 'warning', text: 'The deposit was returned on the origin chain.' },
+  waiting: { label: 'Waiting', tone: 'pending', text: 'Waiting for the deposit to confirm.' },
+  depositing: { label: 'Depositing', tone: 'pending', text: 'The deposit is confirming on the origin chain.' },
+  pending: { label: 'Crossing', tone: 'pending', text: 'The deposit is in; the fill is being sent to the destination.' },
+  submitted: { label: 'Filling', tone: 'pending', text: 'The fill was submitted on the destination chain.' },
+  delayed: { label: 'Delayed', tone: 'pending', text: 'Taking longer than usual. Funds are safe and will arrive or be refunded.' },
+};
+
+export const requestStatus = (s: string) => STATUS[s] ?? { label: s ? s[0]!.toUpperCase() + s.slice(1) : 'Unknown', tone: 'pending' as const, text: '' };
+export const isTerminal = (s: string) => ['success', 'failure', 'refund', 'refunded'].includes(s);
+export const humanReason = (r?: string | null) => (r && r !== 'UNKNOWN' && r !== 'N/A' ? r.toLowerCase().replace(/_/g, ' ') : undefined);

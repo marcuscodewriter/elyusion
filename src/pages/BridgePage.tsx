@@ -4,6 +4,7 @@ import { FaArrowRight } from 'react-icons/fa';
 import { useAccount } from 'wagmi';
 import { activeChain } from '../config/chains';
 import { contracts } from '../config/contracts';
+import BridgeTracker from '../components/bridge/BridgeTracker';
 import BridgeWidget from '../components/bridge/BridgeWidget';
 import AddressLink from '../components/ui/AddressLink';
 import PageHeading from '../components/ui/PageHeading';
@@ -48,6 +49,12 @@ export default function BridgePage() {
         </Box>
       </Reveal>
 
+      <Reveal>
+        <Box mb={16}>
+          <BridgeTracker />
+        </Box>
+      </Reveal>
+
       <SimpleGrid columns={{ base: 1, md: 3 }} spacing={5} mb={12}>
         {NOTES.map((s, i) => (
           <Reveal key={s.title} delay={i * 0.1} h="full">
@@ -80,14 +87,14 @@ export default function BridgePage() {
             <Row k="Currency" v="HYPE · 18 decimals" />
             <Row k="RPC" v={activeChain.rpcUrls.default.http[0]!} />
             {activeChain.blockExplorers && <Row k="Explorer" v={activeChain.blockExplorers.default.url} />}
-            {contracts.whype !== ZERO && <Row k="WHYPE" node={<AddressLink address={contracts.whype} />} />}
-            {contracts.usdc !== ZERO && <Row k="USDC" node={<AddressLink address={contracts.usdc} />} />}
+            {contracts.whype !== ZERO && <Row k="WHYPE" node={<AddressLink address={contracts.whype} copyOnly />} />}
+            {contracts.usdc !== ZERO && <Row k="USDC" node={<AddressLink address={contracts.usdc} copyOnly />} />}
           </VStack>
         </Panel>
       </Reveal>
       <Box mt={8}>
         <Text fontSize="xs" color={palette.faint} textAlign="center" maxW="560px" mx="auto" lineHeight="1.7">
-          Routes and fills are provided by Relay (relay.link). Quotes refresh every few seconds; your wallet always shows the exact transaction before you sign.
+          Quotes refresh every few seconds; your wallet always shows the exact transaction before you sign.
         </Text>
       </Box>
     </PageShell>

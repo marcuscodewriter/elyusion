@@ -2,6 +2,7 @@ import { Box, Flex, HStack, Image, Link, SimpleGrid, Text, VStack } from '@chakr
 import { Link as RouterLink } from 'react-router-dom';
 import { env } from '../../config/env';
 import { activeChain } from '../../config/chains';
+import TokenContract from './TokenContract';
 import { fonts, palette } from '../../theme';
 
 const COLUMNS = [
@@ -28,6 +29,7 @@ export default function Footer() {
             <Text fontSize="xs" color={palette.faint} lineHeight="1.7">
               What you would keep secret, tell no one. Zero-knowledge privacy for {activeChain.name}, proven in your browser and settled on-chain.
             </Text>
+            <TokenContract compact />
           </VStack>
           <SimpleGrid columns={{ base: 2, sm: 3 }} spacing={{ base: 8, md: 16 }}>
             {COLUMNS.map((c) => (

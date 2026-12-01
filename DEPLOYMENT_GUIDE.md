@@ -156,6 +156,8 @@ Public, compiled into the site's JavaScript (anyone can read them, so no secrets
 | `VITE_RPC_URL` | optional. Only a public RPC URL; every visitor sees it |
 | `VITE_EXPLORER_URL` | optional, e.g. `https://elysium.kinetiq.xyz/explorer` if plain-domain links 404 |
 | `VITE_TWITTER_URL`, `VITE_TELEGRAM_URL` | optional, defaults are `x.com/elyusionx` and `t.me/elyusion` |
+| `VITE_TOKEN_ADDRESS` | your token contract. Shows the click-to-copy contract with Explorer and Buy buttons on the home page and footer; empty hides it |
+| `VITE_TOKEN_SYMBOL` | optional ticker shown next to it, e.g. `ELY` |
 
 Server only, never sent to the browser:
 

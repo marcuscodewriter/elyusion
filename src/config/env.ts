@@ -34,6 +34,9 @@ export const env = {
     v2Router: str('VITE_UNISWAP_V2_ROUTER'),
     v2Factory: str('VITE_UNISWAP_V2_FACTORY'),
   },
+  /** Project token shown on the site (click-to-copy contract, explorer and buy links). Empty hides it. */
+  tokenAddress: str('VITE_TOKEN_ADDRESS'),
+  tokenSymbol: str('VITE_TOKEN_SYMBOL'),
   /** First block to scan for events (set to the deployment block to keep log queries cheap). */
   startBlock: Number(str('VITE_START_BLOCK', '0')),
 } as const;

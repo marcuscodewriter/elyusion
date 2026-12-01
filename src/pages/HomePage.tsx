@@ -6,6 +6,7 @@ import type { IconType } from 'react-icons';
 import PageShell from '../components/ui/PageShell';
 import Panel from '../components/ui/Panel';
 import Sigil from '../components/ui/Sigil';
+import TokenContract from '../components/ui/TokenContract';
 import { Eyebrow, Reveal, WordReveal } from '../components/ui/Reveal';
 import { activeChain } from '../config/chains';
 import { fonts, palette } from '../theme';
@@ -72,6 +73,11 @@ function Hero() {
               Read the codex
             </Button>
           </HStack>
+        </Reveal>
+        <Reveal delay={1.2}>
+          <Flex justify="center" mt={8} px={2}>
+            <TokenContract />
+          </Flex>
         </Reveal>
         <Reveal delay={1.35}>
           <HStack mt={14} spacing={{ base: 4, md: 8 }} justify="center" flexWrap="wrap" fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.22em" textTransform="uppercase" color={palette.faint}>

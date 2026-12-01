@@ -1,7 +1,8 @@
-import { Box, Button, Center, Flex, HStack, Link, Spinner, Text, VStack } from '@chakra-ui/react';
-import { FaCheck, FaExternalLinkAlt, FaTimes } from 'react-icons/fa';
-import { explorerTx, type BridgeChain, type ItemState, type Progress } from '../../lib/bridge';
-import { shortAddress } from '../../lib/format';
+import { Box, Button, Center, Flex, HStack, Spinner, Text, VStack } from '@chakra-ui/react';
+import { Link as RouterLink } from 'react-router-dom';
+import { FaArrowRight, FaCheck, FaTimes } from 'react-icons/fa';
+import type { BridgeChain, ItemState, Progress } from '../../lib/bridge';
+import { CopyValue } from './bits';
 import { fonts, palette } from '../../theme';
 
 const STATE_TEXT: Record<ItemState, string> = {
@@ -57,14 +58,13 @@ interface Props {
 
 export default function BridgeProgress({ progress, origin, destination, received, onReset, onSwitchHome, homeName }: Props) {
   const finished = progress.done || !!progress.error;
-  const chainOf = (id?: number) => (id === destination?.id ? destination : id === origin?.id ? origin : origin);
+  const chainName = (id?: number) => (id === destination?.id ? destination?.name : origin?.name);
   return (
     <VStack align="stretch" spacing={0}>
       {progress.steps.map((s, si) =>
         s.items.map((it, ii) => {
           const label = s.id === 'approve' ? 'Approve token' : s.id === 'deposit' ? 'Deposit' : s.id === 'authorize' || s.kind === 'signature' ? 'Sign authorization' : s.action;
           const last = si === progress.steps.length - 1 && ii === s.items.length - 1;
-          const link = it.txHash ? explorerTx(chainOf(it.chainId), it.txHash) : undefined;
           return (
             <Flex key={`${s.id}-${ii}`} gap={4} position="relative" pb={last ? 0 : 5}>
               {!last && <Box position="absolute" left="13.5px" top="30px" bottom="2px" w="1px" bg={it.state === 'done' ? 'rgba(95, 211, 160, 0.35)' : palette.border} />}
@@ -76,10 +76,13 @@ export default function BridgeProgress({ progress, origin, destination, received
                 <Text fontSize="xs" color={palette.muted}>
                   {it.state === 'waiting' && progress.status ? STATUS_TEXT[progress.status] ?? STATE_TEXT.waiting : it.state === 'idle' ? s.description : STATE_TEXT[it.state]}
                 </Text>
-                {link && (
-                  <Link href={link} isExternal fontFamily={fonts.mono} fontSize="11px" color={palette.moon} display="inline-flex" alignItems="center" gap={1.5} mt={1}>
-                    {shortAddress(it.txHash, 8, 6)} <FaExternalLinkAlt size={8} />
-                  </Link>
+                {it.txHash && (
+                  <HStack spacing={2} mt={1}>
+                    <Text fontSize="10px" color={palette.faint}>
+                      {chainName(it.chainId)}
+                    </Text>
+                    <CopyValue value={it.txHash} />
+                  </HStack>
                 )}
               </Box>
             </Flex>
@@ -89,11 +92,9 @@ export default function BridgeProgress({ progress, origin, destination, received
 
       {progress.fillTxHashes.length > 0 && (
         <HStack mt={5} spacing={2} fontSize="xs" color={palette.muted} flexWrap="wrap">
-          <Text>Destination tx</Text>
+          <Text>Delivery on {destination?.name}</Text>
           {progress.fillTxHashes.map((h) => (
-            <Link key={h} href={explorerTx(destination, h)} isExternal fontFamily={fonts.mono} color={palette.moon} display="inline-flex" alignItems="center" gap={1.5}>
-              {shortAddress(h, 8, 6)} <FaExternalLinkAlt size={8} />
-            </Link>
+            <CopyValue key={h} value={h} />
           ))}
         </HStack>
       )}
@@ -120,9 +121,9 @@ export default function BridgeProgress({ progress, origin, destination, received
       )}
 
       {progress.requestId && (
-        <Link href={`https://relay.link/transaction/${progress.requestId}`} isExternal mt={4} fontSize="xs" color={palette.muted} display="inline-flex" alignItems="center" gap={1.5} _hover={{ color: palette.moon }}>
-          Full status on relay.link <FaExternalLinkAlt size={8} />
-        </Link>
+        <Button as={RouterLink} to={`/bridge/tx/${progress.requestId}`} mt={4} size="sm" variant="ghost" alignSelf="flex-start" px={0} color={palette.muted} rightIcon={<FaArrowRight size={9} />} _hover={{ color: palette.moon }}>
+          Full bridge details
+        </Button>
       )}
 
       {finished && (

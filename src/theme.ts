@@ -103,7 +103,7 @@ const theme = extendTheme({
       },
       sizes: {
         lg: { h: 14, px: 8, fontSize: 'md' },
-        md: { h: 11, px: 6 },
+        md: { h: '44px', px: 6 },
       },
       variants: {
         solid: {

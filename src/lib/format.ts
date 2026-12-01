@@ -42,3 +42,14 @@ export function errorMessage(e: unknown): string {
 }
 
 export const bigintReplacer = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v);
+
+export const fmtDuration = (s: number) => (s < 1 ? 'under 1 second' : s < 60 ? `${Math.round(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${(s / 3600).toFixed(1)} h`);
+
+/** "just now", "5 min ago", "3 h ago", "2 d ago". */
+export function timeAgo(date: string | number | Date): string {
+  const s = Math.max(0, (Date.now() - new Date(date).getTime()) / 1000);
+  if (s < 45) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}

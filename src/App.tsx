@@ -7,6 +7,7 @@ import { LoadingSpinner } from './components/ui/LoadingSpinner';
 const HomePage = lazy(() => import('./pages/HomePage'));
 const ElyusionPage = lazy(() => import('./pages/ElyusionPage'));
 const BridgePage = lazy(() => import('./pages/BridgePage'));
+const BridgeTxPage = lazy(() => import('./pages/BridgeTxPage'));
 const DocsPage = lazy(() => import('./pages/DocsPage'));
 const AboutPage = lazy(() => import('./pages/AboutPage'));
 const TermsOfServicePage = lazy(() => import('./pages/TermsOfServicePage'));
@@ -23,6 +24,7 @@ export default function App() {
             <Route key={p} path={p} element={<ElyusionPage />} />
           ))}
           <Route path="/bridge" element={<BridgePage />} />
+          <Route path="/bridge/tx/:id" element={<BridgeTxPage />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route path="/docs/:slug" element={<DocsPage />} />
           <Route path="/about" element={<AboutPage />} />
