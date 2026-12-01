@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import ElyusionTabs from '../components/elyusion/ElyusionTabs';
 import PageHeading from '../components/ui/PageHeading';
 import PageShell from '../components/ui/PageShell';
-import { fonts, palette } from '../theme';
+import { palette } from '../theme';
 
 const HEADINGS: Record<string, { mark: string; eyebrow: string; title: string; subtitle: string }> = {
   vault: { mark: '§ I', eyebrow: 'The vault', title: 'Hold in silence', subtitle: 'Shield any token, then withdraw to any address without leaving a trail. Every proof is generated in your browser.' },
