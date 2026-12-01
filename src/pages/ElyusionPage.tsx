@@ -23,9 +23,6 @@ export default function ElyusionPage() {
       <HStack mt={10} spacing={3} justify="center" align="flex-start" maxW="560px" mx="auto">
         <Box mt="7px" w="5px" h="5px" borderRadius="full" bg={palette.warning} flexShrink={0} boxShadow={`0 0 8px ${palette.warning}`} />
         <Text fontSize="xs" color={palette.faint} lineHeight="1.7">
-          <Text as="span" fontFamily={fonts.mono} letterSpacing="0.15em" color={palette.muted}>
-            UNAUDITED.{' '}
-          </Text>
           Start with small amounts. Your shielded keys come from your wallet signature, so the same wallet always recovers the same funds.
         </Text>
       </HStack>

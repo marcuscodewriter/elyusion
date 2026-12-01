@@ -11,7 +11,6 @@ const CARDS = [
   { t: 'Zero-knowledge core', b: 'A Groth16 UTXO circuit over BN254 with Poseidon hashing and a depth-20 Merkle tree (about a million notes per pool), two inputs and two outputs per transaction.' },
   { t: 'Built for Elysium', b: "Elysium is an Arbitrum Orbit L2 settling to HyperEVM with HYPE as gas. Private swaps route through the chain's Uniswap V2, and every protocol fee settles in HYPE." },
   { t: 'Open to every token', b: 'Anyone can open a shielded pool for any ERC-20 through the pool factory, with no deposit limits. Contracts are verifiable on-chain.' },
-  { t: 'Honest about risk', b: 'The software is unaudited and the proving key comes from a development setup. Read the Terms and the security notes in the Codex before using real funds.' },
 ];
 
 export default function AboutPage() {

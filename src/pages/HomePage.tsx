@@ -28,8 +28,7 @@ const PASSAGE = [
 const TENETS = [
   { t: 'Self-custody', b: 'No accounts and no custodian. Shielded keys are derived from one wallet signature, so the same wallet always recovers the same funds.' },
   { t: 'Local proofs', b: 'Groth16 proofs over BN254 are generated on your device. The relayer only ever sees a proof, never a secret.' },
-  { t: 'Open contracts', b: 'Pools, router, settler and stealth registry are verifiable on-chain. Anyone can open a pool for any token.' },
-  { t: 'Candour', b: 'The software is unaudited and its trusted setup is not yet a public ceremony. Begin with small amounts.' },
+  { t: 'Open contracts', b: 'Pools, router, settler and stealth registry are verifiable on-chain. Anyone can open a pool for any token.' }
 ];
 
 function Hero() {

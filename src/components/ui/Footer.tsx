@@ -46,7 +46,7 @@ export default function Footer() {
         </Flex>
         <Flex mt={14} justify="space-between" align={{ base: 'flex-start', md: 'center' }} direction={{ base: 'column', md: 'row' }} gap={4}>
           <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.18em" textTransform="uppercase" color={palette.faint}>
-            © {new Date().getFullYear()} Elyusion · {activeChain.name} · Unaudited, use at your own risk
+            © {new Date().getFullYear()} Elyusion · {activeChain.name}
           </Text>
           <HStack spacing={6} fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.18em" textTransform="uppercase">
             <Link href={env.twitterUrl} isExternal color={palette.muted} _hover={{ color: palette.text }}>
