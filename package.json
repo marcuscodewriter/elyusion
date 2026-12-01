@@ -1,0 +1,68 @@
+{
+  "name": "elyusion",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Elyusion - zero-knowledge privacy suite for the Elysium EVM chain (shielded pool, private swaps, stealth addresses)",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host",
+    "lint": "eslint .",
+    "typecheck": "tsc -b --noEmit",
+    "install:all": "npm install && npm --prefix contracts install && npm --prefix server install",
+    "contracts:compile": "npm --prefix contracts run compile",
+    "contracts:test": "npm --prefix contracts test",
+    "circuits:build": "npm --prefix contracts run circuits:build",
+    "deploy:testnet": "npm --prefix contracts run deploy:testnet",
+    "deploy:mainnet": "npm --prefix contracts run deploy:mainnet",
+    "abis": "node contracts/scripts/export-abis.js",
+    "server": "npm --prefix server start",
+    "server:dev": "npm --prefix server run dev"
+  },
+  "dependencies": {
+    "@chakra-ui/icons": "^2.2.4",
+    "@chakra-ui/react": "^2.8.2",
+    "@emotion/react": "^11.11.1",
+    "@emotion/styled": "^11.11.0",
+    "@noble/ciphers": "^1.3.0",
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.8.0",
+    "@rainbow-me/rainbowkit": "^2.2.8",
+    "@tanstack/react-query": "^5.83.0",
+    "axios": "^1.8.4",
+    "buffer": "^6.0.3",
+    "circomlibjs": "^0.1.7",
+    "framer-motion": "^10.18.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-icons": "^5.5.0",
+    "react-router-dom": "^6.30.1",
+    "snarkjs": "^0.7.5",
+    "viem": "^2.33.0",
+    "wagmi": "^2.16.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/node": "^20.8.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.7.0",
+    "eslint": "^9.22.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.19",
+    "globals": "^16.0.0",
+    "typescript": "~5.7.2",
+    "typescript-eslint": "^8.26.1",
+    "vite": "^6.3.6",
+    "vite-plugin-node-polyfills": "^0.23.0"
+  },
+  "overrides": {
+    "wagmi": "^2.16.0",
+    "@wagmi/core": "^2.16.0",
+    "@wagmi/connectors": "^5.9.0"
+  }
+}

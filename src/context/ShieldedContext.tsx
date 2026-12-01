@@ -1,0 +1,185 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useAccount, usePublicClient, useSignMessage, useWalletClient } from 'wagmi';
+import { erc20Abi, getAddress, isAddress, zeroAddress, type Address, type PublicClient } from 'viem';
+import { poolFactoryAbi } from '../abi';
+import { contracts, type PoolConfig } from '../config/contracts';
+import { ACCOUNT_SIGN_MESSAGE } from '../lib/shielded/constants';
+import { deriveAccount, type ShieldedAccount } from '../lib/shielded/account';
+import { initPoseidon } from '../lib/shielded/poseidon';
+import { clearAccountCache, syncPool, type PoolSnapshot } from '../lib/shielded/sync';
+import { getRelayerInfo, type RelayerInfo } from '../lib/shielded/relayer';
+import { errorMessage } from '../lib/format';
+import { activeChain } from '../config/chains';
+
+const CUSTOM_KEY = `elyusion.pools.${activeChain.id}`;
+
+function loadCustomPools(): PoolConfig[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '[]') as PoolConfig[];
+    return raw.filter((p) => isAddress(p.pool) && isAddress(p.token) && !contracts.pools.some((d) => d.pool.toLowerCase() === p.pool.toLowerCase()));
+  } catch {
+    return [];
+  }
+}
+
+interface ShieldedContextValue {
+  /** unlocked shielded account (derived from a wallet signature), if any */
+  account?: ShieldedAccount;
+  unlocking: boolean;
+  unlock: () => Promise<ShieldedAccount | undefined>;
+  lock: () => void;
+  pools: PoolConfig[];
+  snapshots: Record<string, PoolSnapshot>;
+  syncing: boolean;
+  syncError?: string;
+  /** Re-sync one pool (or all). Resolves with fresh snapshots. */
+  refresh: (poolAddress?: string, acct?: ShieldedAccount) => Promise<Record<string, PoolSnapshot>>;
+  relayer: RelayerInfo | null;
+  /** Finds the shielded pool for any ERC-20 and adds it to the asset list. Resolves to undefined when no pool exists yet. */
+  addToken: (token: Address) => Promise<PoolConfig | undefined>;
+  /** Opens the shielded pool for an ERC-20 through the factory (one wallet transaction), then adds it. */
+  createPool: (token: Address) => Promise<PoolConfig>;
+}
+
+const Ctx = createContext<ShieldedContextValue | null>(null);
+
+export function ShieldedProvider({ children }: { children: ReactNode }) {
+  const { address, isConnected } = useAccount();
+  const publicClient = usePublicClient() as PublicClient | undefined;
+  const { signMessageAsync } = useSignMessage();
+  const { data: walletClient } = useWalletClient();
+
+  const [account, setAccount] = useState<ShieldedAccount>();
+  const [unlocking, setUnlocking] = useState(false);
+  const [snapshots, setSnapshots] = useState<Record<string, PoolSnapshot>>({});
+  const [syncing, setSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string>();
+  const [relayer, setRelayer] = useState<RelayerInfo | null>(null);
+  const [custom, setCustom] = useState<PoolConfig[]>(loadCustomPools);
+  const pools = useMemo(() => [...contracts.pools, ...custom], [custom]);
+  const poolsRef = useRef(pools);
+  poolsRef.current = pools;
+  const accountRef = useRef<ShieldedAccount>();
+  accountRef.current = account;
+
+  useEffect(() => {
+    getRelayerInfo().then(setRelayer);
+  }, []);
+
+  // Lock when the wallet changes or disconnects.
+  const lastAddress = useRef<string | undefined>(address);
+  useEffect(() => {
+    if (lastAddress.current !== address) {
+      lastAddress.current = address;
+      clearAccountCache(accountRef.current);
+      setAccount(undefined);
+      setSnapshots({});
+    }
+  }, [address, isConnected]);
+
+  const refresh = useCallback(
+    async (poolAddress?: string, acct?: ShieldedAccount) => {
+      const a = acct ?? accountRef.current;
+      if (!a || !publicClient) return {};
+      setSyncing(true);
+      setSyncError(undefined);
+      try {
+        await initPoseidon();
+        const targets = poolsRef.current.filter((p) => !poolAddress || p.pool.toLowerCase() === poolAddress.toLowerCase());
+        const results = await Promise.all(targets.map((p) => syncPool(publicClient, p, a)));
+        const next: Record<string, PoolSnapshot> = {};
+        results.forEach((s) => (next[s.pool.pool.toLowerCase()] = s));
+        setSnapshots((prev) => ({ ...prev, ...next }));
+        return next;
+      } catch (e) {
+        setSyncError(errorMessage(e));
+        throw e;
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [publicClient],
+  );
+
+  const unlock = useCallback(async () => {
+    if (!isConnected) return undefined;
+    setUnlocking(true);
+    try {
+      await initPoseidon();
+      const signature = await signMessageAsync({ message: ACCOUNT_SIGN_MESSAGE });
+      const acct = deriveAccount(signature);
+      setAccount(acct);
+      accountRef.current = acct;
+      await refresh(undefined, acct).catch(() => undefined);
+      return acct;
+    } finally {
+      setUnlocking(false);
+    }
+  }, [isConnected, signMessageAsync, refresh]);
+
+  const addToken = useCallback(
+    async (tokenInput: Address): Promise<PoolConfig | undefined> => {
+      if (!publicClient || !isAddress(tokenInput)) throw new Error('Enter a valid token address');
+      const token = getAddress(tokenInput);
+      const existing = poolsRef.current.find((p) => p.token.toLowerCase() === token.toLowerCase());
+      if (existing) return existing;
+      const factory = contracts.poolFactory;
+      if (!factory) throw new Error('The pool factory is not configured');
+      const pool = await publicClient.readContract({ address: factory, abi: poolFactoryAbi, functionName: 'poolFor', args: [token] });
+      if (pool === zeroAddress) return undefined;
+      const read = (functionName: 'symbol' | 'name' | 'decimals') => publicClient.readContract({ address: token, abi: erc20Abi, functionName });
+      const [symbol, name, decimals] = await Promise.all([
+        read('symbol').catch(() => 'TOKEN'),
+        read('name').catch(() => 'Token'),
+        read('decimals'),
+      ]);
+      const cfg: PoolConfig = { symbol: String(symbol).slice(0, 12), name: String(name), token, decimals: Number(decimals), pool };
+      setCustom((prev) => {
+        const next = [...prev, cfg];
+        try {
+          localStorage.setItem(CUSTOM_KEY, JSON.stringify(next));
+        } catch {
+          /* private mode: the token simply is not remembered */
+        }
+        return next;
+      });
+      poolsRef.current = [...poolsRef.current, cfg];
+      if (accountRef.current) refresh(cfg.pool).catch(() => undefined);
+      return cfg;
+    },
+    [publicClient, refresh],
+  );
+
+  const createPool = useCallback(
+    async (token: Address): Promise<PoolConfig> => {
+      const factory = contracts.poolFactory;
+      if (!factory || !publicClient || !walletClient || !walletClient.account) throw new Error('Connect a wallet first');
+      const { request } = await publicClient.simulateContract({ account: walletClient.account, address: factory, abi: poolFactoryAbi, functionName: 'createPool', args: [token] });
+      const hash = await walletClient.writeContract(request);
+      await publicClient.waitForTransactionReceipt({ hash });
+      const cfg = await addToken(token);
+      if (!cfg) throw new Error('Pool creation did not register. Please retry.');
+      return cfg;
+    },
+    [publicClient, walletClient, addToken],
+  );
+
+  const lock = useCallback(() => {
+    clearAccountCache(accountRef.current);
+    setAccount(undefined);
+    setSnapshots({});
+  }, []);
+
+  const value = useMemo<ShieldedContextValue>(
+    () => ({ account, unlocking, unlock, lock, pools, snapshots, syncing, syncError, refresh, relayer, addToken, createPool }),
+    [account, unlocking, unlock, lock, pools, snapshots, syncing, syncError, refresh, relayer, addToken, createPool],
+  );
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useShielded(): ShieldedContextValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useShielded must be used inside <ShieldedProvider>');
+  return v;
+}

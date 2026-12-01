@@ -1,0 +1,28 @@
+{
+  "name": "elyusion-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Elyusion smart contracts and zero-knowledge circuits for the Elysium network",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "test:fork": "FORK_ELYSIUM=1 hardhat test test/fork.test.js",
+    "circuits:build": "node scripts/build-circuits.js",
+    "deploy:testnet": "hardhat run scripts/deploy.js --network elysiumTestnet",
+    "deploy:mainnet": "hardhat run scripts/deploy.js --network elysium",
+    "deploy:local": "hardhat run scripts/deploy.js --network hardhat",
+    "verify": "hardhat run scripts/verify.js"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "hardhat": "^2.26.0"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.1.0",
+    "circom2": "^0.2.18",
+    "circomlib": "^2.0.5",
+    "circomlibjs": "^0.1.7",
+    "dotenv": "^16.4.5",
+    "snarkjs": "^0.7.5"
+  }
+}

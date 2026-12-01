@@ -1,0 +1,77 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import fs from 'node:fs';
+import path from 'node:path';
+import { isAddress } from 'viem';
+import { config } from './src/config.js';
+import { startIndexer, getCommitments } from './src/indexer.js';
+import { HttpError, relay, relayerBalance, relayerInfo } from './src/relayer.js';
+import { settleStatus } from './src/settle.js';
+import { bridgeChains, bridgeCurrencies, bridgeInfo, bridgeQuote, bridgeStatus, bridgeSubmitSignature } from './src/bridge.js';
+
+const app = express();
+app.set('trust proxy', 1); // behind nginx / a PaaS load balancer
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
+app.use(cors({ origin: config.corsOrigins.includes('*') ? true : config.corsOrigins }));
+app.use(express.json({ limit: '200kb' }));
+
+const limiter = (max, windowMs = 60_000) => rateLimit({ windowMs, max, standardHeaders: true, legacyHeaders: false });
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+// Liveness probe for the hosting platform. Reveals nothing about the relayer or indexer.
+app.get('/healthz', (_req, res) => res.json({ ok: true }));
+
+// ---- relayer ----------------------------------------------------------------------------------
+app.get('/api/relay/info', (_req, res) => res.json(relayerInfo()));
+app.post('/api/relay', limiter(20), wrap(async (req, res) => res.json(await relay(req.body))));
+
+// ---- indexer ----------------------------------------------------------------------------------
+app.get('/api/pools/:pool/commitments', limiter(240), (req, res) => {
+  if (!isAddress(req.params.pool)) return res.status(400).json({ error: 'Invalid pool address' });
+  const from = Math.max(0, Number.parseInt(String(req.query.from ?? '0'), 10) || 0);
+  const out = getCommitments(req.params.pool, from);
+  if (!out) return res.status(404).json({ error: 'Pool is not indexed' });
+  res.json(out);
+});
+
+// ---- bridge (Relay proxy) ----------------------------------------------------------------------
+if (config.bridge.enabled) {
+  app.get('/api/bridge/info', (_req, res) => res.json(bridgeInfo()));
+  app.get('/api/bridge/chains', limiter(60), wrap(async (_req, res) => res.set('Cache-Control', 'public, max-age=300').json(await bridgeChains())));
+  app.post('/api/bridge/currencies', limiter(120), wrap(async (req, res) => res.json(await bridgeCurrencies(req.body))));
+  app.post('/api/bridge/quote', limiter(90), wrap(async (req, res) => res.json(await bridgeQuote(req.body))));
+  app.get('/api/bridge/status', limiter(240), wrap(async (req, res) => res.json(await bridgeStatus(req.query.requestId))));
+  app.post('/api/bridge/signature', limiter(30), wrap(async (req, res) => res.json(await bridgeSubmitSignature(req.body))));
+}
+
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
+
+// ---- optional: serve the built frontend from this process -------------------------------------
+if (config.serveStatic && fs.existsSync(config.staticDir)) {
+  app.use(express.static(config.staticDir, { maxAge: '1h', index: false }));
+  app.get('*', (_req, res) => res.sendFile(path.join(config.staticDir, 'index.html')));
+  console.log(`[static] serving ${config.staticDir}`);
+}
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, _req, res, _next) => {
+  const status = err.status || 500;
+  const expose = err instanceof HttpError || status < 500;
+  if (!expose) console.error(err);
+  res.status(status).json({ error: expose ? err.message : 'Internal error' });
+});
+
+app.listen(config.port, config.host, () => {
+  console.log(`Elyusion server on http://${config.host}:${config.port}  (chain ${config.chainId}, ${config.chain.name})`);
+  const info = relayerInfo();
+  console.log(`  relayer ${info.enabled ? info.address : 'disabled'}`);
+  if (info.enabled) {
+    relayerBalance()
+      .then((b) => console.log(`  relayer balance ${b.hype} HYPE${b.low ? '  (LOW: top it up so withdrawals keep working)' : ''}`))
+      .catch((e) => console.warn(`  could not read relayer balance: ${e.shortMessage || e.message}`));
+  }
+  settleStatus().then((s) => console.log(`  fees: ${s}`));
+  startIndexer();
+});

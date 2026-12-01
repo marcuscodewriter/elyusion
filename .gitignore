@@ -1,0 +1,43 @@
+# dependencies / build output
+node_modules
+dist
+*.tsbuildinfo
+
+# secrets: only the templates are committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+keystore/
+.secret*
+
+# logs / OS / editors
+*.log
+npm-debug.log*
+.DS_Store
+.idea
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# hosting CLIs
+.vercel
+.railway
+
+# server runtime data (indexer cache)
+server/data
+
+# contracts build output. public/circuits/* is NOT ignored: the site proves with those files and
+# they must match the deployed verifier.
+contracts/artifacts
+contracts/cache
+contracts/build
+contracts/typechain-types
+contracts/coverage
+contracts/deployments/hardhat.json
+contracts/deployments/localhost.json
+*.ptau
+
+# local copy of the Relay OpenAPI spec (reference only, not used at runtime)
+relay-api.json

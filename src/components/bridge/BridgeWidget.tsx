@@ -1,0 +1,536 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Button,
+  Collapse,
+  Flex,
+  HStack,
+  IconButton,
+  Input,
+  Popover,
+  PopoverArrow,
+  PopoverBody,
+  PopoverContent,
+  PopoverTrigger,
+  Skeleton,
+  Text,
+  Tooltip,
+  VStack,
+  useDisclosure,
+} from '@chakra-ui/react';
+import { useConnectModal } from '@rainbow-me/rainbowkit';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { FaArrowDown, FaChevronDown, FaCog, FaRegClock } from 'react-icons/fa';
+import { formatUnits, isAddress, type EIP1193Provider } from 'viem';
+import { useAccount } from 'wagmi';
+import { activeChain } from '../../config/chains';
+import { executeQuote, fetchQuote, isNative, switchWalletChain, tokenKey, type BridgeChain, type BridgeCurrency, type Progress, type Quote } from '../../lib/bridge';
+import { fmtNumber, parseAmount, shortAddress } from '../../lib/format';
+import { fonts, palette } from '../../theme';
+import AmountInput from '../ui/AmountInput';
+import Panel from '../ui/Panel';
+import BridgeProgress from './BridgeProgress';
+import { useBalances, useBridgeChains, useDebounced } from './hooks';
+import TokenLogo from './TokenLogo';
+import TokenSelectModal from './TokenSelectModal';
+
+// Relay needs a user for previews before a wallet is connected.
+const PREVIEW_USER = '0x000000000000000000000000000000000000dEaD';
+const FALLBACK_ORIGIN = 8453;
+
+interface Side {
+  chainId: number;
+  token: BridgeCurrency;
+}
+
+const nativeOf = (c: BridgeChain): BridgeCurrency => ({ ...c.currency, chainId: c.id, verified: true });
+const usd = (v?: string | number) => {
+  const n = Number(v ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return `$${n < 0.01 ? '<0.01' : n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+};
+const eta = (s?: number) => (!s ? '—' : s < 60 ? `~${Math.max(1, Math.round(s))}s` : `~${Math.round(s / 60)} min`);
+
+const SLIPPAGE = [
+  { label: 'Auto', bps: '' },
+  { label: '0.5%', bps: '50' },
+  { label: '1%', bps: '100' },
+  { label: '3%', bps: '300' },
+];
+
+export default function BridgeWidget() {
+  const { address, isConnected, chainId: walletChainId, connector } = useAccount();
+  const { openConnectModal } = useConnectModal();
+  const queryClient = useQueryClient();
+  const { data: chains = [], isLoading: chainsLoading, error: chainsError } = useBridgeChains();
+
+  const [from, setFrom] = useState<Side>();
+  const [to, setTo] = useState<Side>();
+  const [amount, setAmount] = useState('');
+  const [slippage, setSlippage] = useState('');
+  const [customRecipient, setCustomRecipient] = useState('');
+  const recipientEdit = useDisclosure();
+  const details = useDisclosure();
+  const fromModal = useDisclosure();
+  const toModal = useDisclosure();
+  const [progress, setProgress] = useState<Progress>();
+  const [executing, setExecuting] = useState(false);
+  const cancelRef = useRef({ cancelled: false });
+
+  const chainById = (id?: number) => chains.find((c) => c.id === id);
+  const fromChain = chainById(from?.chainId);
+  const toChain = chainById(to?.chainId);
+
+  // Defaults: wallet's current chain (or Base) into Elysium HYPE.
+  useEffect(() => {
+    if (!chains.length || from) return;
+    const home = chains.find((c) => c.id === activeChain.id);
+    const originCandidate = chains.find((c) => c.id === walletChainId && c.id !== activeChain.id) ?? chains.find((c) => c.id === FALLBACK_ORIGIN) ?? chains[0]!;
+    setFrom({ chainId: originCandidate.id, token: nativeOf(originCandidate) });
+    const dest = home ?? chains.find((c) => c.id !== originCandidate.id)!;
+    setTo({ chainId: dest.id, token: nativeOf(dest) });
+  }, [chains, from, walletChainId]);
+
+  useEffect(() => () => void (cancelRef.current.cancelled = true), []);
+
+  const recipient = recipientEdit.isOpen && customRecipient ? customRecipient.trim() : address;
+  const recipientInvalid = recipientEdit.isOpen && customRecipient.trim() !== '' && !isAddress(customRecipient.trim());
+
+  const fromBal = useBalances(fromChain, address, from ? [from.token] : []);
+  const toBal = useBalances(toChain, recipient, to ? [to.token] : []);
+  const fromBalance = from && fromBal.data?.[tokenKey(from.chainId, from.token.address)];
+  const toBalance = to && toBal.data?.[tokenKey(to.chainId, to.token.address)];
+
+  const amountUnits = from ? parseAmount(amount, from.token.decimals) : undefined;
+  const debouncedUnits = useDebounced(amountUnits, 450);
+  const samePair = !!from && !!to && from.chainId === to.chainId && from.token.address.toLowerCase() === to.token.address.toLowerCase();
+
+  const request = useMemo(() => {
+    if (!from || !to || !debouncedUnits || debouncedUnits <= 0n || samePair || recipientInvalid) return undefined;
+    return {
+      user: address ?? PREVIEW_USER,
+      recipient: recipient && recipient !== address ? recipient : address ? undefined : PREVIEW_USER,
+      originChainId: from.chainId,
+      destinationChainId: to.chainId,
+      originCurrency: from.token.address,
+      destinationCurrency: to.token.address,
+      amount: debouncedUnits.toString(),
+      slippageTolerance: slippage || undefined,
+    };
+  }, [from, to, debouncedUnits, samePair, recipientInvalid, address, recipient, slippage]);
+
+  const quoteQuery = useQuery({
+    queryKey: ['bridge', 'quote', request],
+    queryFn: ({ signal }) => fetchQuote(request!, signal),
+    enabled: !!request && !executing && !progress,
+    refetchInterval: 25_000,
+    staleTime: 15_000,
+    retry: false,
+    placeholderData: (prev, prevQuery) => {
+      const prevReq = prevQuery?.queryKey[2] as typeof request;
+      return prevReq && request && prevReq.originCurrency === request.originCurrency && prevReq.destinationCurrency === request.destinationCurrency && prevReq.originChainId === request.originChainId && prevReq.destinationChainId === request.destinationChainId ? prev : undefined;
+    },
+  });
+  const quote: Quote | undefined = amountUnits && amountUnits > 0n ? quoteQuery.data : undefined;
+  const typing = amountUnits !== debouncedUnits;
+  const quoting = !!amountUnits && amountUnits > 0n && !samePair && (typing || (quoteQuery.isFetching && !quoteQuery.data));
+
+  const out = quote?.details.currencyOut;
+  const insufficient = isConnected && amountUnits !== undefined && fromBalance !== undefined && amountUnits > fromBalance;
+
+  const flip = () => {
+    if (!from || !to) return;
+    setFrom(to);
+    setTo(from);
+    setAmount(out?.amountFormatted ? trimDecimals(out.amountFormatted, 8) : amount);
+  };
+
+  const setMax = () => {
+    if (!from || fromBalance === undefined || !fromChain) return;
+    let v = fromBalance;
+    if (isNative(fromChain, from.token.address)) {
+      const gas = quote?.fees.gas?.amount ? BigInt(quote.fees.gas.amount) : 0n;
+      const reserve = gas > 0n ? (gas * 3n) / 2n : fromBalance / 100n;
+      v = fromBalance > reserve ? fromBalance - reserve : 0n;
+    }
+    setAmount(trimDecimals(formatUnits(v, from.token.decimals), Math.min(from.token.decimals, 8)));
+  };
+
+  const run = async () => {
+    if (!address || !connector) return openConnectModal?.();
+    setExecuting(true);
+    cancelRef.current = { cancelled: false };
+    try {
+      const fresh = await quoteQuery.refetch();
+      if (!fresh.data) throw new Error(fresh.error?.message ?? 'Could not refresh the quote');
+      const provider = (await connector.getProvider()) as EIP1193Provider;
+      await executeQuote({ quote: fresh.data, provider, account: address, chains, onProgress: setProgress, signal: cancelRef.current });
+    } catch (e) {
+      const p = (e as { progress?: Progress }).progress;
+      setProgress(p ?? { steps: [], fillTxHashes: [], done: false, error: (e as Error).message });
+    } finally {
+      setExecuting(false);
+      queryClient.invalidateQueries({ queryKey: ['bridge', 'balances'] });
+    }
+  };
+
+  const reset = () => {
+    setProgress(undefined);
+    if (progress?.done) setAmount('');
+  };
+
+  const switchHome = async () => {
+    const home = chainById(activeChain.id);
+    if (!home || !connector) return;
+    await switchWalletChain((await connector.getProvider()) as EIP1193Provider, home).catch(() => undefined);
+  };
+
+  let cta = { label: 'Bridge', disabled: false };
+  if (!isConnected) cta = { label: 'Connect wallet', disabled: false };
+  else if (!from || !to) cta = { label: 'Loading networks…', disabled: true };
+  else if (samePair) cta = { label: 'Pick a different token', disabled: true };
+  else if (!amountUnits || amountUnits <= 0n) cta = { label: 'Enter an amount', disabled: true };
+  else if (insufficient) cta = { label: `Not enough ${from.token.symbol}`, disabled: true };
+  else if (recipientInvalid) cta = { label: 'Recipient address is invalid', disabled: true };
+  else if (quoting) cta = { label: 'Finding the best route…', disabled: true };
+  else if (quoteQuery.error && !quote) cta = { label: 'No route available', disabled: true };
+  else if (!quote) cta = { label: 'Finding the best route…', disabled: true };
+  else cta = { label: from.chainId === to.chainId ? `Swap to ${to.token.symbol}` : `Bridge to ${toChain?.name ?? 'destination'}`, disabled: false };
+
+  if (chainsError) {
+    return (
+      <Panel textAlign="center" py={12}>
+        <Text color={palette.danger} mb={2}>
+          The bridge is unavailable right now.
+        </Text>
+        <Text fontSize="sm" color={palette.muted}>
+          {(chainsError as Error).message}
+        </Text>
+      </Panel>
+    );
+  }
+
+  const fees = quote?.fees;
+  const totalFeeUsd = ['gas', 'relayer', 'app'].reduce((s, k) => s + Number(fees?.[k as 'gas']?.amountUsd ?? 0), 0);
+  const minOut = out?.minimumAmount && out.currency?.decimals !== undefined ? formatUnits(BigInt(out.minimumAmount), out.currency.decimals) : undefined;
+  const impact = Number(quote?.details.totalImpact?.percent ?? 0);
+
+  return (
+    <Panel p={{ base: 4, md: 6 }} maxW="520px" mx="auto" w="full" position="relative">
+      <Flex justify="space-between" align="center" mb={4}>
+        <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.24em" textTransform="uppercase" color={palette.gilt}>
+          ✦ {from && to && from.chainId === to.chainId ? 'Swap' : 'Bridge'}
+        </Text>
+        <Popover placement="bottom-end">
+          <PopoverTrigger>
+            <Button size="xs" variant="ghost" leftIcon={<FaCog size={11} />} color={palette.muted} fontWeight={500}>
+              {slippage ? `${Number(slippage) / 100}%` : 'Auto'} slippage
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent bg={palette.surfaceSolid} borderColor={palette.border} w="260px">
+            <PopoverArrow bg={palette.surfaceSolid} />
+            <PopoverBody p={4}>
+              <Text fontSize="xs" color={palette.muted} mb={3}>
+                Max price movement before the trade reverts. Auto lets Relay pick a safe value for the route.
+              </Text>
+              <HStack spacing={1.5}>
+                {SLIPPAGE.map((s) => (
+                  <Button key={s.label} size="xs" flex={1} variant={slippage === s.bps ? 'solid' : 'outline'} onClick={() => setSlippage(s.bps)}>
+                    {s.label}
+                  </Button>
+                ))}
+              </HStack>
+            </PopoverBody>
+          </PopoverContent>
+        </Popover>
+      </Flex>
+
+      {progress ? (
+        <BridgeProgress
+          progress={progress}
+          origin={fromChain}
+          destination={toChain}
+          received={out?.amountFormatted ? `${fmtNumber(out.amountFormatted, 6)} ${to?.token.symbol}` : undefined}
+          onReset={reset}
+          onSwitchHome={walletChainId !== activeChain.id && chainById(activeChain.id) ? switchHome : undefined}
+          homeName={activeChain.name}
+        />
+      ) : (
+        <>
+          <SideBox
+            label="From"
+            chain={fromChain}
+            side={from}
+            loading={chainsLoading}
+            onPick={fromModal.onOpen}
+            footerLeft={usd(quote?.details.currencyIn?.amountUsd)}
+            balance={isConnected && from && fromBalance !== undefined ? fmtNumber(formatUnits(fromBalance, from.token.decimals), 6) : undefined}
+            onMax={isConnected && fromBalance ? setMax : undefined}
+            danger={insufficient}
+          >
+            <AmountInput
+              value={amount}
+              onChange={setAmount}
+              decimals={from?.token.decimals ?? 18}
+              variant="unstyled"
+              fontSize={{ base: '2xl', md: '3xl' }}
+              fontWeight={500}
+              h="48px"
+              px={0}
+              placeholder="0"
+              color={insufficient ? palette.danger : palette.text}
+              aria-label="Amount to send"
+            />
+          </SideBox>
+
+          <Flex justify="center" my="-14px" position="relative" zIndex={2}>
+            <IconButton
+              aria-label="Swap direction"
+              icon={<FaArrowDown size={12} />}
+              onClick={flip}
+              size="sm"
+              borderRadius="full"
+              bg={palette.surfaceSolid}
+              border="1px solid"
+              borderColor={palette.borderStrong}
+              color={palette.moon}
+              _hover={{ bg: palette.surfaceAlt, transform: 'rotate(180deg)' }}
+              transition="transform .35s ease, background .2s"
+            />
+          </Flex>
+
+          <SideBox
+            label="To"
+            chain={toChain}
+            side={to}
+            loading={chainsLoading}
+            onPick={toModal.onOpen}
+            footerLeft={usd(out?.amountUsd)}
+            balance={recipient && to && toBalance !== undefined ? fmtNumber(formatUnits(toBalance, to.token.decimals), 6) : undefined}
+          >
+            {quoting ? (
+              <Skeleton h="34px" w="60%" my="7px" borderRadius="md" startColor="rgba(140,170,230,0.06)" endColor="rgba(140,170,230,0.16)" />
+            ) : (
+              <Text fontSize={{ base: '2xl', md: '3xl' }} fontWeight={500} h="48px" lineHeight="48px" color={out ? palette.text : palette.faint} noOfLines={1}>
+                {out?.amountFormatted ? fmtNumber(out.amountFormatted, 6) : '0'}
+              </Text>
+            )}
+          </SideBox>
+
+          {/* recipient */}
+          <Box mt={3} px={1}>
+            <Flex justify="space-between" align="center" fontSize="xs" color={palette.muted}>
+              <Text>
+                Receive at{' '}
+                <Text as="span" fontFamily={fonts.mono} color={palette.soft}>
+                  {recipientEdit.isOpen ? 'another address' : address ? `${shortAddress(address)} (you)` : 'your wallet'}
+                </Text>
+              </Text>
+              <Button
+                size="xs"
+                variant="link"
+                color={palette.moon}
+                fontWeight={500}
+                onClick={() => {
+                  recipientEdit.onToggle();
+                  setCustomRecipient('');
+                }}
+              >
+                {recipientEdit.isOpen ? 'Use my wallet' : 'Change'}
+              </Button>
+            </Flex>
+            <Collapse in={recipientEdit.isOpen} animateOpacity>
+              <Input
+                mt={2}
+                size="sm"
+                fontFamily={fonts.mono}
+                placeholder="0x… recipient on the destination chain"
+                value={customRecipient}
+                onChange={(e) => setCustomRecipient(e.target.value)}
+                isInvalid={recipientInvalid}
+              />
+            </Collapse>
+          </Box>
+
+          {/* quote summary */}
+          {quote && !quoting && (
+            <Box mt={4} borderRadius="xl" border="1px solid" borderColor={palette.border} bg="rgba(4, 8, 18, 0.35)" overflow="hidden">
+              <Flex as="button" type="button" w="full" px={4} py={3} align="center" justify="space-between" onClick={details.onToggle} fontSize="xs" color={palette.soft} _hover={{ bg: 'rgba(140,170,230,0.04)' }}>
+                <Text fontFamily={fonts.mono} noOfLines={1}>
+                  1 {from?.token.symbol} = {fmtNumber(quote.details.rate ?? 0, 6)} {to?.token.symbol}
+                </Text>
+                <HStack spacing={3} color={palette.muted} flexShrink={0}>
+                  <HStack spacing={1}>
+                    <FaRegClock size={10} />
+                    <Text>{eta(quote.details.timeEstimate)}</Text>
+                  </HStack>
+                  <Text>{usd(totalFeeUsd) || '$0.00'} fees</Text>
+                  <Box transform={details.isOpen ? 'rotate(180deg)' : 'none'} transition="transform .2s">
+                    <FaChevronDown size={10} />
+                  </Box>
+                </HStack>
+              </Flex>
+              <Collapse in={details.isOpen} animateOpacity>
+                <VStack align="stretch" spacing={2} px={4} pb={4} pt={1} fontSize="xs">
+                  <Detail k="Network fee" v={fees?.gas ? `${usd(fees.gas.amountUsd) || '$0.00'} · ${fmtNumber(fees.gas.amountFormatted ?? 0, 6)} ${fees.gas.currency?.symbol ?? ''}` : '—'} />
+                  <Detail k="Relay fee" v={usd(fees?.relayer?.amountUsd) || '$0.00'} hint="Covers destination gas and the solver that fills your order." />
+                  {Number(fees?.app?.amountUsd ?? 0) > 0 && <Detail k="Service fee" v={usd(fees?.app?.amountUsd)} />}
+                  <Detail k="Price impact" v={`${impact.toFixed(2)}%`} warn={impact < -3} />
+                  <Detail k="Max slippage" v={quote.details.slippageTolerance?.destination?.percent ? `${quote.details.slippageTolerance.destination.percent}%` : 'Auto'} />
+                  {minOut && <Detail k="Minimum received" v={`${fmtNumber(minOut, 6)} ${to?.token.symbol}`} />}
+                  <Detail k="Route" v={`${fromChain?.name} → ${toChain?.name} via Relay`} />
+                </VStack>
+              </Collapse>
+            </Box>
+          )}
+
+          {quoteQuery.error && !quoting && !quote && request && (
+            <Text mt={4} fontSize="sm" color={palette.danger} px={1}>
+              {(quoteQuery.error as Error).message}
+            </Text>
+          )}
+          {impact < -5 && quote && (
+            <Text mt={3} fontSize="xs" color={palette.warning} px={1}>
+              High price impact. You will receive noticeably less than you send; try a smaller amount or another token.
+            </Text>
+          )}
+
+          <Button mt={5} w="full" size="lg" h="56px" isDisabled={cta.disabled} isLoading={executing} loadingText="Starting…" onClick={run}>
+            {cta.label}
+          </Button>
+        </>
+      )}
+
+      {chains.length > 0 && (
+        <>
+          <TokenSelectModal
+            isOpen={fromModal.isOpen}
+            onClose={fromModal.onClose}
+            title="Send from"
+            chains={chains}
+            chainId={from?.chainId}
+            selected={from && { chainId: from.chainId, address: from.token.address }}
+            owner={address}
+            onSelect={(c, t) => setFrom({ chainId: c.id, token: { ...t, chainId: c.id } })}
+          />
+          <TokenSelectModal
+            isOpen={toModal.isOpen}
+            onClose={toModal.onClose}
+            title="Receive on"
+            chains={chains}
+            chainId={to?.chainId}
+            selected={to && { chainId: to.chainId, address: to.token.address }}
+            owner={recipient}
+            onSelect={(c, t) => setTo({ chainId: c.id, token: { ...t, chainId: c.id } })}
+          />
+        </>
+      )}
+    </Panel>
+  );
+}
+
+function trimDecimals(v: string, max: number) {
+  const [i, f = ''] = v.split('.');
+  const frac = f.slice(0, max).replace(/0+$/, '');
+  return frac ? `${i}.${frac}` : i!;
+}
+
+function Detail({ k, v, hint, warn }: { k: string; v: string; hint?: string; warn?: boolean }) {
+  return (
+    <Flex justify="space-between" gap={4}>
+      <Tooltip label={hint} isDisabled={!hint} hasArrow placement="top-start">
+        <Text color={palette.muted} borderBottom={hint ? `1px dotted ${palette.faint}` : undefined} cursor={hint ? 'help' : undefined}>
+          {k}
+        </Text>
+      </Tooltip>
+      <Text fontFamily={fonts.mono} color={warn ? palette.warning : palette.soft} textAlign="right">
+        {v}
+      </Text>
+    </Flex>
+  );
+}
+
+interface SideBoxProps {
+  label: string;
+  chain?: BridgeChain;
+  side?: Side;
+  loading: boolean;
+  onPick: () => void;
+  footerLeft?: string;
+  balance?: string;
+  onMax?: () => void;
+  danger?: boolean;
+  children: React.ReactNode;
+}
+
+function SideBox({ label, chain, side, loading, onPick, footerLeft, balance, onMax, danger, children }: SideBoxProps) {
+  return (
+    <Box
+      borderRadius="xl"
+      border="1px solid"
+      borderColor={danger ? 'rgba(242, 121, 123, 0.35)' : palette.border}
+      bg="rgba(4, 8, 18, 0.5)"
+      px={4}
+      pt={3}
+      pb={3}
+      transition="border-color .25s ease"
+      _focusWithin={{ borderColor: danger ? 'rgba(242, 121, 123, 0.5)' : palette.borderStrong }}
+    >
+      <Flex justify="space-between" align="center" mb={1}>
+        <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.2em" textTransform="uppercase" color={palette.muted}>
+          {label}
+        </Text>
+        <Text fontSize="xs" color={palette.faint} noOfLines={1}>
+          {chain?.name}
+        </Text>
+      </Flex>
+      <Flex align="center" gap={3}>
+        <Box flex={1} minW={0}>
+          {children}
+        </Box>
+        {loading || !side || !chain ? (
+          <Skeleton h="44px" w="140px" borderRadius="full" startColor="rgba(140,170,230,0.06)" endColor="rgba(140,170,230,0.16)" />
+        ) : (
+          <Button
+            onClick={onPick}
+            variant="unstyled"
+            display="flex"
+            alignItems="center"
+            gap={2.5}
+            h="44px"
+            pl={1.5}
+            pr={3}
+            borderRadius="full"
+            border="1px solid"
+            borderColor={palette.borderStrong}
+            bg="rgba(14, 26, 51, 0.85)"
+            _hover={{ bg: palette.surfaceAlt, borderColor: palette.primary }}
+            transition="all .2s ease"
+            flexShrink={0}
+          >
+            <TokenLogo logo={side.token.logoURI} symbol={side.token.symbol} chainIcon={chain.iconUrl} chainName={chain.name} size={30} />
+            <Text fontWeight={600} color={palette.text} maxW="96px" noOfLines={1}>
+              {side.token.symbol}
+            </Text>
+            <FaChevronDown size={10} color={palette.muted} />
+          </Button>
+        )}
+      </Flex>
+      <Flex justify="space-between" align="center" mt={1} minH="20px" fontSize="xs" color={palette.muted}>
+        <Text>{footerLeft}</Text>
+        {balance !== undefined && (
+          <HStack spacing={2}>
+            <Text color={danger ? palette.danger : palette.muted}>
+              Balance <Text as="span" fontFamily={fonts.mono} color={danger ? palette.danger : palette.soft}>{balance}</Text>
+            </Text>
+            {onMax && (
+              <Button size="xs" variant="ghost" h="18px" px={1.5} fontSize="10px" letterSpacing="0.12em" color={palette.gilt} onClick={onMax}>
+                MAX
+              </Button>
+            )}
+          </HStack>
+        )}
+      </Flex>
+    </Box>
+  );
+}

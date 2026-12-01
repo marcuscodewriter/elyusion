@@ -1,0 +1,39 @@
+{
+  "99901": {
+    "chainId": 99901,
+    "deployedAt": "2026-12-01T09:38:01.807Z",
+    "startBlock": 14431891,
+    "contracts": {
+      "PoseidonHasher": "0xd142820538006D26D0e44Af02e49BdE7986B5770",
+      "TransactionVerifier": "0x5537BDE4a2f461544898E6231da72Ee1fb99ec81",
+      "ElyusionFeeSettler": "0xbAbe47CF45E042E58eC3Caf84B284b520Dd27a69",
+      "ElyusionPoolFactory": "0x51A2a24516DeD73D59FcbD46579E8170a1005171",
+      "ElyusionPrivateSwapRouter": "0x6f2aAa6Bb00B42B8B37e28d6FB04A818e02A606f",
+      "ShieldedPool_HYPE": "0xDc2E347395Fa223A16E35c7d201D4D8Fb5F71933",
+      "ShieldedPool_USDC": "0xe63FFb80e2400F4B61E7b8d13A1B14Fb38Fb3eEa",
+      "ElyusionStealth": "0x2FE3b539F19c97C8d2613a96C261480912eA8C6b"
+    },
+    "infra": {
+      "whype": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",
+      "v2Router": "0xE783DE89a7F0408687f051e3E6D0BEb62719EbAd",
+      "v2Factory": "0xBbBcC62853a5fA27b93d6Bab3E6F7ce841E25Df2",
+      "usdc": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65"
+    },
+    "pools": [
+      {
+        "symbol": "HYPE",
+        "name": "HYPE",
+        "token": "0x0000000000000000000000000000000000000000",
+        "decimals": 18,
+        "pool": "0xDc2E347395Fa223A16E35c7d201D4D8Fb5F71933"
+      },
+      {
+        "symbol": "USDC",
+        "name": "USD Coin",
+        "token": "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65",
+        "decimals": 6,
+        "pool": "0xe63FFb80e2400F4B61E7b8d13A1B14Fb38Fb3eEa"
+      }
+    ]
+  }
+}
