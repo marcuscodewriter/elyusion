@@ -48,6 +48,7 @@ export interface QuoteStep {
   description: string;
   kind: 'transaction' | 'signature';
   requestId?: string;
+  depositAddress?: string;
   items: StepItem[];
 }
 
@@ -75,6 +76,9 @@ export interface QuoteRequest {
   destinationCurrency: string;
   amount: string;
   slippageTolerance?: string;
+  /** No wallet: Relay returns an address to send funds to from anywhere. */
+  useDepositAddress?: boolean;
+  refundTo?: string;
 }
 
 export type IntentStatus = 'waiting' | 'depositing' | 'pending' | 'submitted' | 'success' | 'failure' | 'refund';
@@ -152,6 +156,8 @@ export const fetchBridgeChains = () => call<BridgeChain[]>(api.get('/bridge/chai
 export const fetchCurrencies = (body: { chainIds: number[]; term?: string; address?: string; limit?: number }) =>
   call<BridgeCurrency[]>(api.post('/bridge/currencies', body));
 export const fetchQuote = (body: QuoteRequest, signal?: AbortSignal) => call<Quote>(api.post('/bridge/quote', body, { signal }));
+export const fetchDeposits = (address: string) => call<RequestPage>(api.get('/bridge/deposit', { params: { address } }));
+
 export const fetchRequest = (id: string) => call<RequestPage>(api.get('/bridge/request', { params: { id } }));
 
 /** Signed once per wallet to prove ownership before the server returns its bridge history. Must match the server copy. */
@@ -432,3 +438,32 @@ const STATUS: Record<string, { label: string; tone: StatusTone; text: string }> 
 export const requestStatus = (s: string) => STATUS[s] ?? { label: s ? s[0]!.toUpperCase() + s.slice(1) : 'Unknown', tone: 'pending' as const, text: '' };
 export const isTerminal = (s: string) => ['success', 'failure', 'refund', 'refunded'].includes(s);
 export const humanReason = (r?: string | null) => (r && r !== 'UNKNOWN' && r !== 'N/A' ? r.toLowerCase().replace(/_/g, ' ') : undefined);
+
+// ---- deposit-address orders (no wallet) ------------------------------------------------------------
+export interface DepositOrder {
+  depositAddress: string;
+  requestId?: string;
+  fromChainId: number;
+  toChainId: number;
+  fromToken: BridgeCurrency;
+  toToken: BridgeCurrency;
+  amount: string;
+  expectedOut?: string;
+  recipient: string;
+  createdAt: number;
+}
+
+const ORDER_KEY = 'ely:bridge-deposit';
+// Relay deposit addresses stay valid well beyond this; it just keeps a stale order from reappearing forever.
+const ORDER_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function loadDepositOrder(): DepositOrder | undefined {
+  try {
+    const o = JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null') as DepositOrder | null;
+    return o && Date.now() - o.createdAt < ORDER_TTL_MS ? o : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export const saveDepositOrder = (o?: DepositOrder) => (o ? localStorage.setItem(ORDER_KEY, JSON.stringify(o)) : localStorage.removeItem(ORDER_KEY));

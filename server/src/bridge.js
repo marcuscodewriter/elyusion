@@ -94,7 +94,18 @@ export async function bridgeCurrencies(body = {}) {
 // ---- quote ---------------------------------------------------------------------------------------
 const appFees = () => (rc.appFeeBps > 0 && rc.feeRecipient ? [{ recipient: rc.feeRecipient, fee: String(rc.appFeeBps) }] : undefined);
 
+// Deposit-address quotes have no connected wallet: Relay still needs a placeholder sender.
+const DEPOSIT_USER = '0x000000000000000000000000000000000000dEaD';
+// The zero address as refundTo tells Relay to refund whoever sent the deposit.
+const REFUND_TO_DEPOSITOR = '0x0000000000000000000000000000000000000000';
+
 export async function bridgeQuote(b = {}) {
+  const deposit = b.useDepositAddress === true;
+  if (deposit) {
+    if (!isAddress(String(b.recipient ?? '')) || /^0x0{40}$/i.test(b.recipient) || b.recipient.toLowerCase() === DEPOSIT_USER.toLowerCase()) throw new HttpError(400, 'Enter the address that should receive the funds');
+    if (b.refundTo && !isAddress(String(b.refundTo))) throw new HttpError(400, 'Invalid refund address');
+    b = { ...b, user: DEPOSIT_USER };
+  }
   for (const k of ['user', 'originCurrency', 'destinationCurrency']) if (!isAddress(String(b[k] ?? ''))) throw new HttpError(400, `Invalid ${k}`);
   if (b.recipient && !isAddress(String(b.recipient))) throw new HttpError(400, 'Invalid recipient');
   if (!/^\d{1,78}$/.test(String(b.amount ?? ''))) throw new HttpError(400, 'Invalid amount');
@@ -115,6 +126,8 @@ export async function bridgeQuote(b = {}) {
       tradeType: b.tradeType === 'EXACT_OUTPUT' ? 'EXACT_OUTPUT' : 'EXACT_INPUT',
       slippageTolerance: slippage,
       topupGas: b.topupGas === true ? true : undefined,
+      useDepositAddress: deposit || undefined,
+      refundTo: deposit ? b.refundTo || REFUND_TO_DEPOSITOR : undefined,
       // Relay rejects custom referrers and app fees on unauthenticated requests.
       referrer: rc.apiKey ? rc.referrer : undefined,
       appFees: rc.apiKey ? appFees() : undefined,
@@ -196,6 +209,15 @@ export async function bridgeRequest(query = {}) {
   if (!REQUEST_ID.test(id)) throw new HttpError(400, 'Enter a valid bridge ID');
   const data = await relayFetch('/requests/v3', { query: { ...pageParams({ limit: 1 }), id } });
   return page({ requests: (data.requests ?? []).filter((r) => r.id?.toLowerCase() === id.toLowerCase()) });
+}
+
+/** Bridges started by funds sent to a deposit address. Deposit addresses are only shown to whoever requested them. */
+export async function bridgeDeposits(query = {}) {
+  requireKey();
+  const address = String(query.address ?? '').trim();
+  if (!isAddress(address)) throw new HttpError(400, 'Invalid deposit address');
+  const data = await relayFetch('/requests/v3', { query: { ...pageParams({ limit: 10 }), depositAddress: address } });
+  return page(data);
 }
 
 /** A wallet's own history, gated by a signed message proving the caller controls that wallet. */

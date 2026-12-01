@@ -20,16 +20,17 @@ import {
 } from '@chakra-ui/react';
 import { useConnectModal } from '@rainbow-me/rainbowkit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FaArrowDown, FaChevronDown, FaCog, FaRegClock } from 'react-icons/fa';
+import { FaArrowDown, FaChevronDown, FaCog, FaQrcode, FaRegClock, FaWallet } from 'react-icons/fa';
 import { formatUnits, isAddress, type EIP1193Provider } from 'viem';
 import { useAccount } from 'wagmi';
 import { activeChain } from '../../config/chains';
-import { executeQuote, fetchQuote, isNative, switchWalletChain, tokenKey, type BridgeChain, type BridgeCurrency, type Progress, type Quote } from '../../lib/bridge';
+import { executeQuote, fetchQuote, isNative, loadDepositOrder, saveDepositOrder, switchWalletChain, tokenKey, type BridgeChain, type BridgeCurrency, type DepositOrder, type Progress, type Quote } from '../../lib/bridge';
 import { fmtNumber, parseAmount, shortAddress } from '../../lib/format';
 import { fonts, palette } from '../../theme';
 import AmountInput from '../ui/AmountInput';
 import Panel from '../ui/Panel';
 import BridgeProgress from './BridgeProgress';
+import DepositPanel from './DepositPanel';
 import { useBalances, useBridgeChains, useDebounced } from './hooks';
 import TokenLogo from './TokenLogo';
 import TokenSelectModal from './TokenSelectModal';
@@ -75,6 +76,11 @@ export default function BridgeWidget() {
   const toModal = useDisclosure();
   const [progress, setProgress] = useState<Progress>();
   const [executing, setExecuting] = useState(false);
+  const [preferDeposit, setPreferDeposit] = useState(false);
+  const depositMode = !isConnected || preferDeposit;
+  const [order, setOrder] = useState<DepositOrder | undefined>(loadDepositOrder);
+  const [creating, setCreating] = useState(false);
+  const [orderError, setOrderError] = useState<string>();
   const cancelRef = useRef({ cancelled: false });
 
   const chainById = (id?: number) => chains.find((c) => c.id === id);
@@ -93,11 +99,14 @@ export default function BridgeWidget() {
 
   useEffect(() => () => void (cancelRef.current.cancelled = true), []);
 
-  const recipient = recipientEdit.isOpen && customRecipient ? customRecipient.trim() : address;
-  const recipientInvalid = recipientEdit.isOpen && customRecipient.trim() !== '' && !isAddress(customRecipient.trim());
+  const typedRecipient = customRecipient.trim();
+  const recipient = depositMode ? typedRecipient || address : recipientEdit.isOpen && typedRecipient ? typedRecipient : address;
+  const recipientInvalid = (depositMode || recipientEdit.isOpen) && typedRecipient !== '' && !isAddress(typedRecipient);
 
   const fromBal = useBalances(fromChain, address, from ? [from.token] : []);
-  const toBal = useBalances(toChain, recipient, to ? [to.token] : []);
+  // Destination balances are only shown for the connected wallet, never for a typed-in address.
+  const ownRecipient = recipient && address && recipient.toLowerCase() === address.toLowerCase() ? address : undefined;
+  const toBal = useBalances(toChain, ownRecipient, to ? [to.token] : []);
   const fromBalance = from && fromBal.data?.[tokenKey(from.chainId, from.token.address)];
   const toBalance = to && toBal.data?.[tokenKey(to.chainId, to.token.address)];
 
@@ -108,8 +117,8 @@ export default function BridgeWidget() {
   const request = useMemo(() => {
     if (!from || !to || !debouncedUnits || debouncedUnits <= 0n || samePair || recipientInvalid) return undefined;
     return {
-      user: address ?? PREVIEW_USER,
-      recipient: recipient && recipient !== address ? recipient : address ? undefined : PREVIEW_USER,
+      user: depositMode ? PREVIEW_USER : (address ?? PREVIEW_USER),
+      recipient: recipient && isAddress(recipient) ? recipient : undefined,
       originChainId: from.chainId,
       destinationChainId: to.chainId,
       originCurrency: from.token.address,
@@ -117,12 +126,12 @@ export default function BridgeWidget() {
       amount: debouncedUnits.toString(),
       slippageTolerance: slippage || undefined,
     };
-  }, [from, to, debouncedUnits, samePair, recipientInvalid, address, recipient, slippage]);
+  }, [from, to, debouncedUnits, samePair, recipientInvalid, address, recipient, slippage, depositMode]);
 
   const quoteQuery = useQuery({
     queryKey: ['bridge', 'quote', request],
     queryFn: ({ signal }) => fetchQuote(request!, signal),
-    enabled: !!request && !executing && !progress,
+    enabled: !!request && !executing && !progress && !order,
     refetchInterval: 25_000,
     staleTime: 15_000,
     retry: false,
@@ -136,7 +145,7 @@ export default function BridgeWidget() {
   const quoting = !!amountUnits && amountUnits > 0n && !samePair && (typing || (quoteQuery.isFetching && !quoteQuery.data));
 
   const out = quote?.details.currencyOut;
-  const insufficient = isConnected && amountUnits !== undefined && fromBalance !== undefined && amountUnits > fromBalance;
+  const insufficient = !depositMode && isConnected && amountUnits !== undefined && fromBalance !== undefined && amountUnits > fromBalance;
 
   const flip = () => {
     if (!from || !to) return;
@@ -174,6 +183,51 @@ export default function BridgeWidget() {
     }
   };
 
+  const createOrder = async () => {
+    if (!from || !to || !amountUnits || !recipient) return;
+    setCreating(true);
+    setOrderError(undefined);
+    try {
+      const q = await fetchQuote({
+        user: PREVIEW_USER,
+        recipient,
+        originChainId: from.chainId,
+        destinationChainId: to.chainId,
+        originCurrency: from.token.address,
+        destinationCurrency: to.token.address,
+        amount: amountUnits.toString(),
+        slippageTolerance: slippage || undefined,
+        useDepositAddress: true,
+      });
+      const step = q.steps.find((st) => st.depositAddress);
+      if (!step?.depositAddress) throw new Error('This route cannot use a deposit address. Try another token, or connect a wallet.');
+      const next: DepositOrder = {
+        depositAddress: step.depositAddress,
+        requestId: step.requestId,
+        fromChainId: from.chainId,
+        toChainId: to.chainId,
+        fromToken: from.token,
+        toToken: to.token,
+        amount: formatUnits(amountUnits, from.token.decimals),
+        expectedOut: q.details.currencyOut?.amountFormatted,
+        recipient,
+        createdAt: Date.now(),
+      };
+      saveDepositOrder(next);
+      setOrder(next);
+    } catch (e) {
+      setOrderError((e as Error).message);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const closeOrder = () => {
+    saveDepositOrder(undefined);
+    setOrder(undefined);
+    setAmount('');
+  };
+
   const reset = () => {
     setProgress(undefined);
     if (progress?.done) setAmount('');
@@ -186,15 +240,16 @@ export default function BridgeWidget() {
   };
 
   let cta = { label: 'Bridge', disabled: false };
-  if (!isConnected) cta = { label: 'Connect wallet', disabled: false };
-  else if (!from || !to) cta = { label: 'Loading networks…', disabled: true };
+  if (!from || !to) cta = { label: 'Loading networks…', disabled: true };
   else if (samePair) cta = { label: 'Pick a different token', disabled: true };
   else if (!amountUnits || amountUnits <= 0n) cta = { label: 'Enter an amount', disabled: true };
   else if (insufficient) cta = { label: `Not enough ${from.token.symbol}`, disabled: true };
   else if (recipientInvalid) cta = { label: 'Recipient address is invalid', disabled: true };
+  else if (depositMode && !recipient) cta = { label: 'Enter the recipient address', disabled: true };
   else if (quoting) cta = { label: 'Finding the best route…', disabled: true };
   else if (quoteQuery.error && !quote) cta = { label: 'No route available', disabled: true };
   else if (!quote) cta = { label: 'Finding the best route…', disabled: true };
+  else if (depositMode) cta = { label: 'Get deposit address', disabled: false };
   else cta = { label: from.chainId === to.chainId ? `Swap to ${to.token.symbol}` : `Bridge to ${toChain?.name ?? 'destination'}`, disabled: false };
 
   if (chainsError) {
@@ -245,7 +300,36 @@ export default function BridgeWidget() {
         </Popover>
       </Flex>
 
-      {progress ? (
+      {!progress && !order && (
+        <HStack spacing={1} p={1} mb={4} borderRadius="full" border="1px solid" borderColor={palette.border} bg="rgba(4, 8, 18, 0.5)">
+          <ModeButton
+            active={!depositMode}
+            icon={<FaWallet size={11} />}
+            onClick={() => {
+              setPreferDeposit(false);
+              setCustomRecipient('');
+              if (!isConnected) openConnectModal?.();
+            }}
+          >
+            Wallet
+          </ModeButton>
+          <ModeButton
+            active={depositMode}
+            icon={<FaQrcode size={11} />}
+            onClick={() => {
+              setPreferDeposit(true);
+              recipientEdit.onClose();
+              setCustomRecipient('');
+            }}
+          >
+            Deposit address
+          </ModeButton>
+        </HStack>
+      )}
+
+      {order && !progress ? (
+        <DepositPanel order={order} chains={chains} onReset={closeOrder} />
+      ) : progress ? (
         <BridgeProgress
           progress={progress}
           origin={fromChain}
@@ -264,8 +348,8 @@ export default function BridgeWidget() {
             loading={chainsLoading}
             onPick={fromModal.onOpen}
             footerLeft={usd(quote?.details.currencyIn?.amountUsd)}
-            balance={isConnected && from && fromBalance !== undefined ? fmtNumber(formatUnits(fromBalance, from.token.decimals), 6) : undefined}
-            onMax={isConnected && fromBalance ? setMax : undefined}
+            balance={!depositMode && from && fromBalance !== undefined ? fmtNumber(formatUnits(fromBalance, from.token.decimals), 6) : undefined}
+            onMax={!depositMode && fromBalance ? setMax : undefined}
             danger={insufficient}
           >
             <AmountInput
@@ -306,7 +390,7 @@ export default function BridgeWidget() {
             loading={chainsLoading}
             onPick={toModal.onOpen}
             footerLeft={usd(out?.amountUsd)}
-            balance={recipient && to && toBalance !== undefined ? fmtNumber(formatUnits(toBalance, to.token.decimals), 6) : undefined}
+            balance={ownRecipient && to && toBalance !== undefined ? fmtNumber(formatUnits(toBalance, to.token.decimals), 6) : undefined}
           >
             {quoting ? (
               <Skeleton h="34px" w="60%" my="7px" borderRadius="md" startColor="rgba(140,170,230,0.06)" endColor="rgba(140,170,230,0.16)" />
@@ -318,39 +402,56 @@ export default function BridgeWidget() {
           </SideBox>
 
           {/* recipient */}
-          <Box mt={3} px={1}>
-            <Flex justify="space-between" align="center" fontSize="xs" color={palette.muted}>
-              <Text>
-                Receive at{' '}
-                <Text as="span" fontFamily={fonts.mono} color={palette.soft}>
-                  {recipientEdit.isOpen ? 'another address' : address ? `${shortAddress(address)} (you)` : 'your wallet'}
-                </Text>
+          {depositMode ? (
+            <Box mt={3} px={1}>
+              <Text fontSize="xs" color={palette.muted} mb={1.5}>
+                Deliver to
               </Text>
-              <Button
-                size="xs"
-                variant="link"
-                color={palette.moon}
-                fontWeight={500}
-                onClick={() => {
-                  recipientEdit.onToggle();
-                  setCustomRecipient('');
-                }}
-              >
-                {recipientEdit.isOpen ? 'Use my wallet' : 'Change'}
-              </Button>
-            </Flex>
-            <Collapse in={recipientEdit.isOpen} animateOpacity>
               <Input
-                mt={2}
                 size="sm"
                 fontFamily={fonts.mono}
-                placeholder="0x… recipient on the destination chain"
+                placeholder={address ? `${shortAddress(address)} (your wallet) or another 0x… address` : `0x… recipient on ${toChain?.name ?? 'the destination chain'}`}
                 value={customRecipient}
                 onChange={(e) => setCustomRecipient(e.target.value)}
                 isInvalid={recipientInvalid}
+                aria-label="Recipient address"
               />
-            </Collapse>
-          </Box>
+            </Box>
+          ) : (
+            <Box mt={3} px={1}>
+              <Flex justify="space-between" align="center" fontSize="xs" color={palette.muted}>
+                <Text>
+                  Receive at{' '}
+                  <Text as="span" fontFamily={fonts.mono} color={palette.soft}>
+                    {recipientEdit.isOpen ? 'another address' : address ? `${shortAddress(address)} (you)` : 'your wallet'}
+                  </Text>
+                </Text>
+                <Button
+                  size="xs"
+                  variant="link"
+                  color={palette.moon}
+                  fontWeight={500}
+                  onClick={() => {
+                    recipientEdit.onToggle();
+                    setCustomRecipient('');
+                  }}
+                >
+                  {recipientEdit.isOpen ? 'Use my wallet' : 'Change'}
+                </Button>
+              </Flex>
+              <Collapse in={recipientEdit.isOpen} animateOpacity>
+                <Input
+                  mt={2}
+                  size="sm"
+                  fontFamily={fonts.mono}
+                  placeholder="0x… recipient on the destination chain"
+                  value={customRecipient}
+                  onChange={(e) => setCustomRecipient(e.target.value)}
+                  isInvalid={recipientInvalid}
+                />
+              </Collapse>
+            </Box>
+          )}
 
           {/* quote summary */}
           {quote && !quoting && (
@@ -395,9 +496,20 @@ export default function BridgeWidget() {
             </Text>
           )}
 
-          <Button mt={5} w="full" size="lg" h="56px" isDisabled={cta.disabled} isLoading={executing} loadingText="Starting…" onClick={run}>
+          {orderError && (
+            <Text mt={4} fontSize="sm" color={palette.danger} px={1}>
+              {orderError}
+            </Text>
+          )}
+
+          <Button mt={5} w="full" size="lg" h="56px" isDisabled={cta.disabled} isLoading={executing || creating} loadingText={creating ? 'Opening a deposit address…' : 'Starting…'} onClick={depositMode ? createOrder : run}>
             {cta.label}
           </Button>
+          {depositMode && (
+            <Text mt={3} fontSize="xs" color={palette.faint} textAlign="center">
+              No wallet connection needed. Send from any wallet or exchange.
+            </Text>
+          )}
         </>
       )}
 
@@ -420,12 +532,41 @@ export default function BridgeWidget() {
             chains={chains}
             chainId={to?.chainId}
             selected={to && { chainId: to.chainId, address: to.token.address }}
-            owner={recipient}
+            owner={ownRecipient}
             onSelect={(c, t) => setTo({ chainId: c.id, token: { ...t, chainId: c.id } })}
           />
         </>
       )}
     </Panel>
+  );
+}
+
+function ModeButton({ active, icon, onClick, children }: { active: boolean; icon: React.ReactElement; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Button
+      flex={1}
+      size="sm"
+      h="34px"
+      borderRadius="full"
+      variant="unstyled"
+      display="flex"
+      alignItems="center"
+      justifyContent="center"
+      gap={2}
+      fontSize="sm"
+      fontWeight={500}
+      color={active ? palette.text : palette.muted}
+      bg={active ? 'rgba(91, 140, 255, 0.16)' : 'transparent'}
+      border="1px solid"
+      borderColor={active ? 'rgba(156, 196, 255, 0.35)' : 'transparent'}
+      _hover={{ color: palette.text }}
+      transition="all .2s ease"
+      onClick={onClick}
+      aria-pressed={active}
+    >
+      {icon}
+      {children}
+    </Button>
   );
 }
 

@@ -9,7 +9,7 @@ import { config } from './src/config.js';
 import { startIndexer, getCommitments } from './src/indexer.js';
 import { HttpError, relay, relayerBalance, relayerInfo } from './src/relayer.js';
 import { settleStatus } from './src/settle.js';
-import { bridgeChains, bridgeCurrencies, bridgeInfo, bridgeHistory, bridgeQuote, bridgeRequest, bridgeStatus, bridgeSubmitSignature } from './src/bridge.js';
+import { bridgeChains, bridgeCurrencies, bridgeDeposits, bridgeInfo, bridgeHistory, bridgeQuote, bridgeRequest, bridgeStatus, bridgeSubmitSignature } from './src/bridge.js';
 
 const app = express();
 app.set('trust proxy', 1); // behind nginx / a PaaS load balancer
@@ -44,6 +44,7 @@ if (config.bridge.enabled) {
   app.post('/api/bridge/quote', limiter(90), wrap(async (req, res) => res.json(await bridgeQuote(req.body))));
   app.get('/api/bridge/status', limiter(240), wrap(async (req, res) => res.json(await bridgeStatus(req.query.requestId))));
   app.get('/api/bridge/request', limiter(120), wrap(async (req, res) => res.json(await bridgeRequest(req.query))));
+  app.get('/api/bridge/deposit', limiter(120), wrap(async (req, res) => res.json(await bridgeDeposits(req.query))));
   app.post('/api/bridge/history', limiter(60), wrap(async (req, res) => res.json(await bridgeHistory(req.body))));
   app.post('/api/bridge/signature', limiter(30), wrap(async (req, res) => res.json(await bridgeSubmitSignature(req.body))));
 }
