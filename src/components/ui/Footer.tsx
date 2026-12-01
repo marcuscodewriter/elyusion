@@ -18,7 +18,7 @@ export default function Footer() {
         <Flex direction={{ base: 'column', md: 'row' }} justify="space-between" gap={12}>
           <VStack align="flex-start" spacing={4} maxW="340px">
             <HStack spacing={3}>
-              <Image src="/logo.svg" alt="" boxSize="28px" />
+              <Image src="/logo.png" alt="" boxSize="32px" borderRadius="full" />
               <Text fontFamily={fonts.display} fontSize="xl" letterSpacing="0.22em">
                 ELYUSION
               </Text>

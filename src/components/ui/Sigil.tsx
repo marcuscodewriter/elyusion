@@ -77,10 +77,7 @@ export default function Sigil({ animated = true, detail = true, mark = true, ...
         <circle cx="200" cy="200" r="102" stroke="url(#sg-line)" strokeOpacity="0.6" strokeWidth="1" />
 
         {mark && (
-          <g transform="translate(152 148) scale(1.5)">
-            <path d="M32 6 52 14v16c0 13-8.5 22.5-20 28C20.5 52.5 12 43 12 30V14L32 6Z" stroke="url(#sg-line)" strokeWidth="1.6" fill="rgba(5,10,22,0.85)" />
-            <path d="M24 22h16M24 32h12M24 42h16M24 22v20" stroke="#dbe3f4" strokeOpacity="0.9" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          </g>
+          <image href="/logo.png" x="104" y="104" width="192" height="192" />
         )}
       </svg>
     </Box>

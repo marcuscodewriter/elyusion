@@ -105,7 +105,7 @@ const Header: React.FC<{ showWalletButton?: boolean }> = ({ showWalletButton = t
       >
         <Link as={RouterLink} to="/" _hover={{ textDecoration: 'none' }} flexShrink={0}>
           <HStack spacing={3}>
-            <Image src="/logo.svg" alt="" boxSize="32px" filter="drop-shadow(0 0 12px rgba(91,140,255,0.45))" />
+            <Image src="/logo.png" alt="" boxSize="36px" borderRadius="full" filter="drop-shadow(0 0 12px rgba(91,140,255,0.45))" />
             <Text fontFamily={fonts.display} fontWeight={500} fontSize="2xl" letterSpacing="0.22em" color={palette.text} display={{ base: 'none', sm: 'block' }}>
               ELYUSION
             </Text>
