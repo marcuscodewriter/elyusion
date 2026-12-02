@@ -17,7 +17,7 @@ The cleanest setup is **one Node process that serves the built site and `/api`**
 
 ## 1. Which chain
 
-Use **mainnet (99901)**. On the testnet (99801) there is no WHYPE, no Uniswap V2 router and no USDC (I checked the RPC), so swaps cannot work there. Mainnet facts, all checked on-chain:
+Elysium (chain 99901). Facts, all checked on-chain:
 
 | | |
 | --- | --- |
@@ -36,7 +36,7 @@ Everything is in the root `.env` (template `.env.example`).
 
 | Variable | Value |
 | --- | --- |
-| `VITE_CHAIN_ID` | `99901`. If it stays `99801`, the site targets the testnet. |
+| `VITE_CHAIN_ID` | `99901`. |
 | `VITE_WALLETCONNECT_PROJECT_ID` | Your Reown / WalletConnect project id. |
 | `DEPLOYER_PRIVATE_KEY` | A wallet used only to deploy. Funded on 99901 (section 3). |
 | `OWNER_ADDRESS` | The address that will administer the contracts (pause deposits, set fees, set a deposit limit later). A Safe / multisig on mainnet. Blank = the deployer. |
@@ -70,7 +70,7 @@ Nothing has to be deployed on-chain for the bridge.
 
 ### 2a. Every earning settles in HYPE
 
-- **Treasury.** Pools don't pay the 0.25% protocol fee to `TREASURY_ADDRESS` directly. They pay `ElyusionFeeSettler`, which swaps it to HYPE on the Uniswap V2 router and forwards the HYPE to the treasury. Private-swap surplus with no named recipient also goes to the settler.
+- **Treasury.** Pools don't pay the 0.25% protocol fee to `TREASURY_ADDRESS` directly. They pay `ElyusionFeeSettler`, which swaps it to HYPE on the Uniswap V2 router and forwards the HYPE to the treasury. If that pool's price is more than `SETTLE_MAX_LOSS_BPS` (5%) below the market price, the fees stay in the settler until liquidity improves. Private-swap surplus with no named recipient also goes to the settler.
 - **Relayer.** After each relayed withdrawal or swap that paid it a non-HYPE fee, it swaps that token to HYPE.
 - **Who triggers it.** The server's relayer wallet, after each withdrawal it relays and whenever the indexer sees a withdrawal or private swap from anyone else. Only keepers (the relayer) and the owner can trigger the settler, because the caller sets the minimum output. The server sets it from a fresh quote minus `SETTLE_SLIPPAGE_BPS` (3%).
 - **Routes tried:** token -> WHYPE, then token -> USDC -> WHYPE. A token with no liquidity stays in the settler (or relayer) and is retried on the next fee. The owner can `sweep` it out.
@@ -105,11 +105,19 @@ Keep `DEPLOYER_PRIVATE_KEY` and `RELAYER_PRIVATE_KEY` as two different wallets. 
 
 ```bash
 npm run install:all
-npm run contracts:test            # 18 tests, about 30 s
+npm run contracts:test            # 27 tests, about 1 min
 npm run deploy:mainnet
 ```
 
-The script checks that the router's `WETH()` matches `WHYPE_ADDRESS`, then deploys the Poseidon hasher, the verifier, the fee settler, the pool factory, the swap router, and uses the factory to open the HYPE and USDC pools. Ownership of the factory, router and pools moves to `OWNER_ADDRESS` if it differs from the deployer. It prints the total gas and cost, then writes `contracts/deployments/mainnet.json` and `src/config/deployments.json` (addresses and start block).
+The script checks that the router's `WETH()` matches `WHYPE_ADDRESS`, then deploys the Poseidon hasher, the verifier, the fee settler, the pool factory, the swap router, and uses the factory to open the HYPE and USDC pools. Ownership of the factory, router and pools moves to `OWNER_ADDRESS` if it differs from the deployer. It prints the total gas and cost, then writes `contracts/deployments/elysium.json` and `src/config/deployments.json` (addresses and start block).
+
+Then deploy the aggregator swap router. Private swaps route through KyberSwap, which covers every DEX on Elysium (Uniswap V2/V3/V4 and others), so tokens without a deep Uniswap V2 pair can still be swapped. Run it with the key that owns the factory and pools:
+
+```bash
+npm --prefix contracts run deploy:swap-router
+```
+
+It allow-lists the Kyber router and the Uniswap V2 router as swap targets, lets every pool and future pool use the new router, and records it as `ElyusionAggregatorSwapRouter` in both deployment files. The site and server pick it up over the older V2-only router automatically.
 
 **Commit `src/config/deployments.json`** (it holds only public addresses) so the host build includes it. Without it the site shows "not deployed".
 
@@ -133,9 +141,9 @@ Vercel is not a good fit for this server: it runs short-lived functions, while t
 
 ### 6.1 Before you push
 
-1. Deploy the contracts (section 4). This rewrites `src/config/deployments.json` and creates `contracts/deployments/mainnet.json`.
+1. Deploy the contracts (section 4). This rewrites `src/config/deployments.json` and creates `contracts/deployments/elysium.json`.
 2. Don't rebuild the circuits after deploying. `public/circuits/*` must stay the files the deployed verifier was generated from.
-3. Commit and push, including `src/config/deployments.json`, `contracts/deployments/mainnet.json` and `public/circuits/*`. `.gitignore` keeps `.env`, keys, `dist/`, `node_modules/`, build output and `server/data/` out.
+3. Commit and push, including `src/config/deployments.json`, `contracts/deployments/elysium.json` and `public/circuits/*`. `.gitignore` keeps `.env`, keys, `dist/`, `node_modules/`, build output and `server/data/` out.
 
 ### 6.2 Create the service
 
@@ -167,7 +175,10 @@ Server only, never sent to the browser:
 | `RELAY_API_KEY` | your Relay key. **Seal it** |
 | `CHAIN_ID` | `99901` |
 | `CORS_ORIGINS` | `https://your-domain` (comma-separate if you have the Railway domain too) |
-| `ELYSIUM_RPC_URL` | optional private RPC for the server (safe here, unlike `VITE_RPC_URL`) |
+| `ELYSIUM_RPC_URL` | private RPC for the server (safe here, unlike `VITE_RPC_URL`). **Seal it** |
+| `RPC_FALLBACK_URLS` | optional backup RPCs, comma separated, e.g. a second provider then `https://rpc.elysium.kinetiq.xyz` |
+| `KYBER_API_KEY` | optional; raises Kyber's rate limit for swap quotes. **Seal it** |
+| `SETTLE_MAX_LOSS_BPS` | optional, default `500`: fees wait in the settler while the V2 price is more than 5% below market |
 | `TREASURY_ADDRESS` | optional; only used as the default Relay app-fee recipient |
 | `RELAY_APP_FEE_BPS` | `0`, or your bridge fee in bps |
 | `DATA_DIR` | `/data` if you attached a volume |

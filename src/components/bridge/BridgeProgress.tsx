@@ -1,8 +1,9 @@
-import { Box, Button, Center, Flex, HStack, Spinner, Text, VStack } from '@chakra-ui/react';
+import { Box, Button, Center, Flex, HStack, Spinner, Text, Tooltip, VStack, useClipboard } from '@chakra-ui/react';
 import { Link as RouterLink } from 'react-router-dom';
-import { FaArrowRight, FaCheck, FaTimes } from 'react-icons/fa';
+import { FaArrowRight, FaCheck, FaCopy, FaTimes } from 'react-icons/fa';
 import type { BridgeChain, ItemState, Progress } from '../../lib/bridge';
 import { CopyValue } from './bits';
+import { shortAddress } from '../../lib/format';
 import { fonts, palette } from '../../theme';
 
 const STATE_TEXT: Record<ItemState, string> = {
@@ -61,6 +62,7 @@ export default function BridgeProgress({ progress, origin, destination, received
   const chainName = (id?: number) => (id === destination?.id ? destination?.name : origin?.name);
   return (
     <VStack align="stretch" spacing={0}>
+      {progress.requestId && <BridgeId id={progress.requestId} />}
       {progress.steps.map((s, si) =>
         s.items.map((it, ii) => {
           const label = s.id === 'approve' ? 'Approve token' : s.id === 'deposit' ? 'Deposit' : s.id === 'authorize' || s.kind === 'signature' ? 'Sign authorization' : s.action;
@@ -139,5 +141,31 @@ export default function BridgeProgress({ progress, origin, destination, received
         </HStack>
       )}
     </VStack>
+  );
+}
+
+/** The bridge ID, shortened; one click copies the full ID so it can be looked up later. */
+function BridgeId({ id }: { id: string }) {
+  const { hasCopied, onCopy } = useClipboard(id);
+  return (
+    <Flex align="center" justify="space-between" gap={3} mb={5} px={3} py={2} borderRadius="lg" border="1px solid" borderColor={palette.border} bg="rgba(4, 8, 18, 0.5)">
+      <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.2em" textTransform="uppercase" color={palette.muted}>
+        Bridge ID
+      </Text>
+      <Tooltip label={hasCopied ? 'Copied' : 'Click to copy the full ID. Keep it to look this bridge up later.'} hasArrow closeOnClick={false}>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={onCopy}
+          rightIcon={hasCopied ? <FaCheck size={9} /> : <FaCopy size={9} />}
+          fontFamily={fonts.mono}
+          fontWeight={500}
+          color={hasCopied ? palette.success : palette.soft}
+          aria-label={`Copy bridge ID ${id}`}
+        >
+          {shortAddress(id, 8, 6)}
+        </Button>
+      </Tooltip>
+    </Flex>
   );
 }

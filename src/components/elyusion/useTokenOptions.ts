@@ -10,7 +10,7 @@ import { api } from '../../lib/api';
 import { useBridgeChains, useChainTokens } from '../bridge/hooks';
 
 /** Where the balance next to each token comes from. */
-export type TokenSource = 'wallet' | 'vault' | 'all';
+export type TokenSource = 'wallet' | 'vault' | 'combined' | 'all';
 
 export interface TokenOption {
   token: Address;
@@ -62,7 +62,7 @@ export function useTokenOptions(source: TokenSource, owner?: Address) {
   const held = useQuery({
     queryKey: ['vault', 'wallet-tokens', owner?.toLowerCase()],
     queryFn: async () => (await api.get<{ tokens: WalletToken[] }>('/wallet/tokens', { params: { address: owner } })).data.tokens,
-    enabled: source === 'wallet' && !!owner,
+    enabled: (source === 'wallet' || source === 'combined') && !!owner,
     staleTime: 30_000,
     retry: 1,
   });
@@ -81,7 +81,7 @@ export function useTokenOptions(source: TokenSource, owner?: Address) {
         put({ token: getAddress(t.address), symbol: t.symbol, name: t.name, decimals: t.decimals, logoURI: t.logoURI, listed: t.verified !== false || t.address === zeroAddress });
       }
     }
-    if (source === 'wallet') {
+    if (source === 'wallet' || source === 'combined') {
       for (const t of held.data ?? []) {
         if (!isAddress(t.address)) continue;
         put({ token: getAddress(t.address), symbol: t.symbol || 'TOKEN', name: t.name || 'Token', decimals: t.decimals, listed: false });
@@ -100,7 +100,7 @@ export function useTokenOptions(source: TokenSource, owner?: Address) {
   const walletBalances = useQuery({
     queryKey: ['vault', 'wallet-balances', owner?.toLowerCase(), tokenSig],
     queryFn: () => readWalletBalances(publicClient!, owner!, candidates.map((c) => c.token)),
-    enabled: source === 'wallet' && !!owner && !!publicClient && candidates.length > 0,
+    enabled: (source === 'wallet' || source === 'combined') && !!owner && !!publicClient && candidates.length > 0,
     refetchInterval: 20_000,
     placeholderData: (prev) => prev,
   });
@@ -123,26 +123,30 @@ export function useTokenOptions(source: TokenSource, owner?: Address) {
   const options = useMemo(() => {
     const withData = candidates.map((c) => {
       const pool = c.pool ?? poolLookup.data?.[lc(c.token)];
+      const heldRow = held.data?.find((h) => lc(h.address) === lc(c.token));
+      const inWallet = walletBalances.data?.[c.token === zeroAddress ? zeroAddress : lc(c.token)] ?? (heldRow ? BigInt(heldRow.balance) : undefined);
+      const inVault = pool ? snapshots[lc(pool)]?.balance : undefined;
       const balance =
         source === 'wallet'
-          ? walletBalances.data?.[c.token === zeroAddress ? zeroAddress : lc(c.token)] ??
-            (held.data?.find((h) => lc(h.address) === lc(c.token)) ? BigInt(held.data.find((h) => lc(h.address) === lc(c.token))!.balance) : undefined)
-          : source === 'vault' && pool
-            ? snapshots[lc(pool)]?.balance
-            : undefined;
+          ? inWallet
+          : source === 'vault'
+            ? inVault
+            : source === 'combined' && (inWallet !== undefined || inVault !== undefined)
+              ? (inWallet ?? 0n) + (inVault ?? 0n)
+              : undefined;
       return { ...c, pool, balance };
     });
     const scoped = source === 'vault' || source === 'all' ? withData.filter((c) => c.pool || source === 'all') : withData;
     const rank = (c: TokenOption) => (c.balance && c.balance > 0n ? 0 : c.pool ? 1 : c.listed ? 2 : 3);
     return scoped
-      .filter((c) => source !== 'wallet' || c.listed || c.pool || (c.balance ?? 0n) > 0n)
+      .filter((c) => (source !== 'wallet' && source !== 'combined') || c.listed || c.pool || (c.balance ?? 0n) > 0n)
       .sort((a, b) => rank(a) - rank(b) || Number(b.token === zeroAddress) - Number(a.token === zeroAddress) || a.symbol.localeCompare(b.symbol));
   }, [candidates, poolLookup.data, walletBalances.data, held.data, snapshots, source]);
 
   return {
     options,
-    loading: (source === 'wallet' && !!owner && (held.isLoading || walletBalances.isLoading)) || list.isLoading,
-    walletLookupFailed: source === 'wallet' && held.isError,
+    loading: ((source === 'wallet' || source === 'combined') && !!owner && (held.isLoading || walletBalances.isLoading)) || list.isLoading,
+    walletLookupFailed: (source === 'wallet' || source === 'combined') && held.isError,
   };
 }
 

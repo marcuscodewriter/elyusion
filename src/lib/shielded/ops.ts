@@ -14,6 +14,7 @@ import { parseAddress, type ShieldedAccount } from './account';
 import { Utxo, encryptNote } from './notes';
 import { EXT_DATA_COMPONENTS, PROOF_COMPONENTS, proveTransaction, type ExtData, type ProofArgs } from './prover';
 import { submitToRelayer } from './relayer';
+import { api } from '../api';
 import type { PoolSnapshot } from './sync';
 
 export interface BuiltTx {
@@ -23,16 +24,18 @@ export interface BuiltTx {
   value: bigint;
   /** notes created by this transaction that belong to the account (for UI feedback) */
   newOwnedNotes: Utxo[];
+  /** the account's notes this transaction spends (marked spent locally once it lands) */
+  spends: Utxo[];
 }
 
 export class InsufficientShieldedBalance extends Error {
   constructor(public needed: bigint, public available: bigint) {
-    super('Insufficient shielded balance');
+    super('Not enough private balance for this amount.');
   }
 }
 export class NeedsConsolidation extends Error {
   constructor() {
-    super('Your balance is spread over many small notes. Merge them first (Consolidate), then retry.');
+    super('Your private balance is split into too many pieces for this amount.');
   }
 }
 
@@ -58,12 +61,16 @@ function selfNote(account: ShieldedAccount, amount: bigint): { note: Utxo; enc: 
 // Builders
 // ------------------------------------------------------------------------------------------------
 
-/** Deposit `amount` of the pool asset into the shielded pool. */
-export async function buildShield(snap: PoolSnapshot, account: ShieldedAccount, amount: bigint): Promise<BuiltTx> {
-  const out = selfNote(account, amount);
+/**
+ * Deposit `amount` of the pool asset into the shielded pool. Up to two existing notes can be folded into the
+ * new one in the same proof, so the balance ends up in fewer pieces at no extra cost.
+ */
+export async function buildShield(snap: PoolSnapshot, account: ShieldedAccount, amount: bigint, fold: Utxo[] = []): Promise<BuiltTx> {
+  const inputs = fold.slice(0, 2);
+  const out = selfNote(account, amount + inputs.reduce((s, n) => s + n.amount, 0n));
   const ext: ExtData = { ...ZERO_EXT, extAmount: amount, encryptedOutput1: out.enc, encryptedOutput2: '0x' };
-  const { args } = await proveTransaction({ tree: snap.tree, inputs: [], outputs: [out.note], ext });
-  return { args, ext, value: snap.pool.token === zeroAddress ? amount : 0n, newOwnedNotes: [out.note] };
+  const { args } = await proveTransaction({ tree: snap.tree, inputs, outputs: [out.note], ext });
+  return { args, ext, value: snap.pool.token === zeroAddress ? amount : 0n, newOwnedNotes: [out.note], spends: inputs };
 }
 
 export interface RelayOpts {
@@ -109,7 +116,7 @@ export async function buildTransfer(
     encryptedOutput2: enc2,
   };
   const { args } = await proveTransaction({ tree: snap.tree, inputs, outputs, ext });
-  return { args, ext, value: 0n, newOwnedNotes: owned };
+  return { args, ext, value: 0n, newOwnedNotes: owned, spends: inputs };
 }
 
 /** Withdraw `amount` (before the protocol fee) to a public address. */
@@ -142,28 +149,51 @@ export async function buildUnshield(
     encryptedOutput2: '0x',
   };
   const { args } = await proveTransaction({ tree: snap.tree, inputs, outputs, ext });
-  return { args, ext, value: 0n, newOwnedNotes: owned };
+  return { args, ext, value: 0n, newOwnedNotes: owned, spends: inputs };
 }
 
-/** Merge two small notes into one so that larger amounts can be spent. Does not need a relayer. */
-export async function buildConsolidate(snap: PoolSnapshot, account: ShieldedAccount): Promise<BuiltTx> {
+/** Merge the two largest notes into one so that larger amounts can be spent. `fee` goes to the relayer, if one sends it. */
+export async function buildConsolidate(snap: PoolSnapshot, account: ShieldedAccount, opts: RelayOpts = {}): Promise<BuiltTx> {
   const sorted = [...snap.unspent].sort((a, b) => (a.amount < b.amount ? 1 : -1));
   if (sorted.length < 2) throw new Error('Your balance is already combined.');
+  const fee = opts.fee ?? 0n;
   const inputs = [sorted[0]!, sorted[1]!];
   const total = inputs[0]!.amount + inputs[1]!.amount;
-  const out = selfNote(account, total);
-  const ext: ExtData = { ...ZERO_EXT, extAmount: 0n, encryptedOutput1: out.enc, encryptedOutput2: '0x' };
+  if (total <= fee) throw new Error('These pieces are too small to combine.');
+  const out = selfNote(account, total - fee);
+  const ext: ExtData = { ...ZERO_EXT, relayer: opts.relayer ?? zeroAddress, fee, extAmount: 0n, encryptedOutput1: out.enc, encryptedOutput2: '0x' };
   const { args } = await proveTransaction({ tree: snap.tree, inputs, outputs: [out.note], ext });
-  return { args, ext, value: 0n, newOwnedNotes: [out.note] };
+  return { args, ext, value: 0n, newOwnedNotes: [out.note], spends: inputs };
 }
 
 export interface SwapQuote {
-  path: Address[];
+  /** expected output for the routed amount */
   amountOut: bigint;
+  /** where the liquidity comes from, for display */
+  sources: string[];
+  /** Uniswap V2 path (legacy router) */
+  path?: Address[];
+  /** aggregator route, turned into calldata right before the swap */
+  route?: unknown;
 }
 
-/** Best route on the Elysium Uniswap V2 deployment: direct pair, otherwise via WHYPE. `amountIn` is net of the pool's protocol fee. */
+const NO_ROUTE = 'No market can fill this swap right now. Try a smaller amount or another token.';
+
+/** Private swaps go through the aggregator router when it is deployed, otherwise through the Uniswap V2 router. */
+export const swapMode = (): 'aggregator' | 'v2' | null => (contracts.aggregatorRouter ? 'aggregator' : contracts.swapRouter ? 'v2' : null);
+
+/** Best route for `amountIn` (net of the input pool's protocol fee). */
 export async function quoteSwap(client: PublicClient, tokenIn: PoolConfig, tokenOut: PoolConfig, amountIn: bigint): Promise<SwapQuote> {
+  if (swapMode() === 'aggregator') {
+    const { data } = await api
+      .get<{ amountOut: string; sources: string[]; routeSummary: unknown }>('/swap/quote', { params: { tokenIn: tokenIn.token, tokenOut: tokenOut.token, amountIn: amountIn.toString() }, timeout: 20_000 })
+      .catch((e) => {
+        throw new Error(e?.response?.data?.error ?? 'Could not get a price right now. Try again in a moment.');
+      });
+    const amountOut = BigInt(data.amountOut);
+    if (amountOut <= 0n) throw new Error(NO_ROUTE);
+    return { amountOut, sources: data.sources ?? [], route: data.routeSummary };
+  }
   const a = tokenIn.token === zeroAddress ? contracts.whype : tokenIn.token;
   const b = tokenOut.token === zeroAddress ? contracts.whype : tokenOut.token;
   const candidates: Address[][] = [[a, b]];
@@ -180,17 +210,20 @@ export async function quoteSwap(client: PublicClient, tokenIn: PoolConfig, token
         args: [amountIn, path],
       })) as readonly bigint[];
       const out = amounts[amounts.length - 1]!;
-      if (!best || out > best.amountOut) best = { path, amountOut: out };
+      if (!best || out > best.amountOut) best = { path, amountOut: out, sources: ['uniswap-v2'] };
     } catch {
       /* pair missing on this route */
     }
   }
-  if (!best) throw new Error('There is not enough trading activity to swap between these tokens yet.');
+  if (!best || best.amountOut === 0n) throw new Error(NO_ROUTE);
   return best;
 }
 
+const PROOF_PARAM = { name: 'proofOut', type: 'tuple', components: PROOF_COMPONENTS } as const;
+const EXT_PARAM = { name: 'extOut', type: 'tuple', components: EXT_DATA_COMPONENTS } as const;
+
 /**
- * Private swap: withdraw from `snapIn`, swap on Uniswap V2 and re-shield the output in `snapOut`, atomically.
+ * Private swap: withdraw from `snapIn`, swap, and re-shield the output in `snapOut`, atomically.
  * @param amountIn gross amount leaving the input pool (the pool's protocol fee is taken from it)
  * @param minOut   amount that will be credited to your shielded balance in the output pool
  */
@@ -200,12 +233,15 @@ export async function buildSwap(args: {
   account: ShieldedAccount;
   amountIn: bigint;
   minOut: bigint;
-  path: Address[];
+  quote: SwapQuote;
+  slippageBps: bigint;
   deadlineSeconds?: number;
   opts?: RelayOpts;
 }): Promise<BuiltTx> {
-  const { snapIn, snapOut, account, amountIn, minOut, path } = args;
-  if (!contracts.swapRouter) throw new Error('Private swaps are not available yet');
+  const { snapIn, snapOut, account, amountIn, minOut, quote } = args;
+  const mode = swapMode();
+  const router = mode === 'aggregator' ? contracts.aggregatorRouter! : contracts.swapRouter;
+  if (!router) throw new Error('Private swaps are not available yet');
   const fee = args.opts?.fee ?? 0n;
   const deadline = BigInt(Math.floor(Date.now() / 1000) + (args.deadlineSeconds ?? 20 * 60));
 
@@ -215,22 +251,42 @@ export async function buildSwap(args: {
   const proofOut = await proveTransaction({ tree: snapOut.tree, inputs: [], outputs: [out.note], ext: extOut });
 
   // 2) swap parameters, executed by the router in the middle of the input pool's `transact`
-  const encoded = encodeAbiParameters(
-    [
-      {
-        type: 'tuple',
-        components: [
-          { name: 'path', type: 'address[]' },
-          { name: 'surplusTo', type: 'address' },
-          { name: 'deadline', type: 'uint256' },
-          { name: 'poolOut', type: 'address' },
-          { name: 'proofOut', type: 'tuple', components: PROOF_COMPONENTS },
-          { name: 'extOut', type: 'tuple', components: EXT_DATA_COMPONENTS },
-        ],
-      },
-    ],
-    [{ path, surplusTo: zeroAddress, deadline, poolOut: snapOut.pool.pool, proofOut: proofOut.args, extOut }],
-  );
+  let encoded: Hex;
+  if (mode === 'aggregator') {
+    const { data: call } = await api
+      .post<{ to: Address; data: Hex }>('/swap/build', { routeSummary: quote.route, account: router, slippageBps: Number(args.slippageBps) }, { timeout: 20_000 })
+      .catch((e) => {
+        throw new Error(e?.response?.data?.error ?? 'Could not prepare the swap right now. Try again in a moment.');
+      });
+    encoded = encodeAbiParameters(
+      [
+        {
+          type: 'tuple',
+          components: [
+            { name: 'target', type: 'address' },
+            { name: 'callData', type: 'bytes' },
+            { name: 'surplusTo', type: 'address' },
+            { name: 'deadline', type: 'uint256' },
+            { name: 'poolOut', type: 'address' },
+            PROOF_PARAM,
+            EXT_PARAM,
+          ],
+        },
+      ],
+      [{ target: call.to, callData: call.data, surplusTo: zeroAddress, deadline, poolOut: snapOut.pool.pool, proofOut: proofOut.args, extOut }],
+    );
+  } else {
+    if (!quote.path) throw new Error(NO_ROUTE);
+    encoded = encodeAbiParameters(
+      [
+        {
+          type: 'tuple',
+          components: [{ name: 'path', type: 'address[]' }, { name: 'surplusTo', type: 'address' }, { name: 'deadline', type: 'uint256' }, { name: 'poolOut', type: 'address' }, PROOF_PARAM, EXT_PARAM],
+        },
+      ],
+      [{ path: quote.path, surplusTo: zeroAddress, deadline, poolOut: snapOut.pool.pool, proofOut: proofOut.args, extOut }],
+    );
+  }
   const data = encodeFunctionData({ abi: privateSwapRouterAbi, functionName: 'onShieldedWithdraw', args: [encoded] });
 
   // 3) withdrawal proof from the input pool, paying the router
@@ -246,7 +302,7 @@ export async function buildSwap(args: {
     owned.push(c.note);
   }
   const ext: ExtData = {
-    recipient: contracts.swapRouter,
+    recipient: router,
     extAmount: -amountIn,
     relayer: args.opts?.relayer ?? zeroAddress,
     fee,
@@ -255,7 +311,7 @@ export async function buildSwap(args: {
     encryptedOutput2: '0x',
   };
   const proofIn = await proveTransaction({ tree: snapIn.tree, inputs, outputs, ext });
-  return { args: proofIn.args, ext, value: 0n, newOwnedNotes: owned };
+  return { args: proofIn.args, ext, value: 0n, newOwnedNotes: owned, spends: inputs };
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -284,6 +340,14 @@ export async function ensureAllowance(
   await publicClient.waitForTransactionReceipt({ hash });
 }
 
+/** Waits for the receipt, fails loudly on a revert, and marks the spent notes so a lagging RPC cannot offer them again. */
+async function settle(publicClient: PublicClient, hash: Hex, built: BuiltTx): Promise<Hex> {
+  const receipt = await publicClient.waitForTransactionReceipt({ hash, retryCount: 10 });
+  if (receipt.status !== 'success') throw new Error('The transaction did not go through. Your balance is unchanged.');
+  for (const n of built.spends) n.spent = true;
+  return hash;
+}
+
 /** Sends the transaction from the user's own wallet (required for deposits). */
 export async function submitDirect(
   publicClient: PublicClient,
@@ -301,13 +365,11 @@ export async function submitDirect(
     account,
     chain: walletClient.chain,
   });
-  await publicClient.waitForTransactionReceipt({ hash });
-  return hash;
+  return settle(publicClient, hash, built);
 }
 
 /** Sends the transaction through the relayer so that the user's address never touches the pool. */
 export async function submitRelayed(publicClient: PublicClient, pool: PoolConfig, built: BuiltTx): Promise<Hex> {
   const hash = await submitToRelayer(pool.pool, built.args, built.ext);
-  await publicClient.waitForTransactionReceipt({ hash });
-  return hash;
+  return settle(publicClient, hash, built);
 }

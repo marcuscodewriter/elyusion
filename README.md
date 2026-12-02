@@ -3,7 +3,7 @@
 Zero-knowledge privacy suite for the Elysium EVM chain (Arbitrum Orbit L2 settling to HyperEVM, native token HYPE).
 
 - **Private vault** - deposit any ERC-20 on Elysium or native HYPE (no deposit limit; anyone can open the pool for a new token) into a Groth16 UTXO pool (Poseidon, depth-20 Merkle tree, 2-in / 2-out), transfer privately, withdraw to any address.
-- **Private swaps** - between any two shielded tokens with a Uniswap V2 route: withdraw from one pool, swap, re-shield into the other pool in one transaction.
+- **Private swaps** - between any two shielded tokens with on-chain liquidity, routed by the KyberSwap aggregator across every Elysium DEX: withdraw from one pool, swap, re-shield into the other pool in one transaction.
 - **Stealth payments** - ERC-5564 (scheme 1, secp256k1, view tags) send HYPE or any ERC-20, scan and sweep.
 - **Bridge** - an in-app bridge on Relay's API: any token Relay supports, from any supported chain, into any token on Elysium. Works with a connected wallet or a deposit address.
 - **Relayer + indexer** - a small Node server that submits private withdrawals and serves pool history. It is not a public API.
@@ -46,7 +46,7 @@ Full walkthrough - mainnet deploy, gas budget, running the relayer and going liv
 | `npm run dev` / `build` / `preview` / `lint` / `typecheck` | frontend |
 | `npm run contracts:compile` / `contracts:test` | contracts |
 | `npm run circuits:build` | recompile the circuit and regenerate the zkey + Solidity verifier (needs `circom`) |
-| `npm run deploy:testnet` / `deploy:mainnet` | deploy and write `deployments.json` |
+| `npm run deploy:mainnet` | deploy and write `deployments.json` |
 | `npm run abis` | export ABIs |
 | `npm run server` / `server:dev` | relayer + indexer server |
 

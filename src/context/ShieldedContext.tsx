@@ -10,6 +10,9 @@ import { clearAccountCache, syncPool, type PoolSnapshot } from '../lib/shielded/
 import { getRelayerInfo, type RelayerInfo } from '../lib/shielded/relayer';
 import { errorMessage } from '../lib/format';
 import { activeChain } from '../config/chains';
+import { useQueryClient } from '@tanstack/react-query';
+import type { Hex } from 'viem';
+import type { StealthKeys } from '../lib/stealth';
 
 const CUSTOM_KEY = `elyusion.pools.${activeChain.id}`;
 
@@ -39,6 +42,20 @@ interface ShieldedContextValue {
   addToken: (token: Address) => Promise<PoolConfig | undefined>;
   /** Opens the shielded pool for an ERC-20 through the factory (one wallet transaction), then adds it. */
   createPool: (token: Address) => Promise<PoolConfig>;
+  /**
+   * Reloads vault and wallet balances after a transaction. Never throws: the indexer can trail the chain for a
+   * moment, so it retries a few times and otherwise leaves the regular background refresh to catch up.
+   */
+  afterTx: (poolAddresses?: string[]) => Promise<void>;
+  /** Stealth receiving keys, kept for as long as the same wallet stays connected. */
+  stealth: StealthSession;
+  setStealth: (s: StealthSession) => void;
+}
+
+export interface StealthSession {
+  keys?: StealthKeys;
+  /** the meta-address registered on-chain for this wallet, if any */
+  registered?: Hex;
 }
 
 const Ctx = createContext<ShieldedContextValue | null>(null);
@@ -57,6 +74,8 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
   const [relayer, setRelayer] = useState<RelayerInfo | null>(null);
   const [custom, setCustom] = useState<PoolConfig[]>(loadCustomPools);
   const [opened, setOpened] = useState<PoolConfig[]>([]);
+  const [stealth, setStealth] = useState<StealthSession>({});
+  const queryClient = useQueryClient();
   const pools = useMemo(
     () => [...contracts.pools, ...custom, ...opened].filter((p, i, all) => all.findIndex((x) => x.pool.toLowerCase() === p.pool.toLowerCase()) === i),
     [custom, opened],
@@ -103,16 +122,20 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
     };
   }, [publicClient]);
 
-  // Lock when the wallet changes or disconnects.
+  // Lock everything (vault, stealth keys, cached wallet data) when the wallet changes or disconnects.
   const lastAddress = useRef<string | undefined>(address);
   useEffect(() => {
     if (lastAddress.current !== address) {
       lastAddress.current = address;
       clearAccountCache(accountRef.current);
+      accountRef.current = undefined;
       setAccount(undefined);
       setSnapshots({});
+      setSyncError(undefined);
+      setStealth({});
+      queryClient.removeQueries({ queryKey: ['vault'] });
     }
-  }, [address, isConnected]);
+  }, [address, isConnected, queryClient]);
 
   const refresh = useCallback(
     async (poolAddress?: string, acct?: ShieldedAccount) => {
@@ -126,10 +149,11 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
         const results = await Promise.all(targets.map((p) => syncPool(publicClient, p, a)));
         const next: Record<string, PoolSnapshot> = {};
         results.forEach((s) => (next[s.pool.pool.toLowerCase()] = s));
-        setSnapshots((prev) => ({ ...prev, ...next }));
+        // a wallet switch while this was loading must not bring the previous wallet's balances back
+        if (accountRef.current === a) setSnapshots((prev) => ({ ...prev, ...next }));
         return next;
       } catch (e) {
-        setSyncError(errorMessage(e));
+        if (accountRef.current === a) setSyncError(errorMessage(e));
         throw e;
       } finally {
         setSyncing(false);
@@ -137,6 +161,32 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
     },
     [publicClient],
   );
+
+  const afterTx = useCallback(
+    async (poolAddresses?: string[]) => {
+      queryClient.invalidateQueries({ queryKey: ['vault'] });
+      const targets = poolAddresses?.length ? poolAddresses : [undefined];
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          for (const p of targets) await refresh(p);
+          return;
+        } catch {
+          await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        }
+      }
+      setSyncError(undefined);
+    },
+    [refresh, queryClient],
+  );
+
+  // Keep balances current while the vault is open (payments from others, other tabs, a slow indexer).
+  useEffect(() => {
+    if (!account) return;
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') refresh().catch(() => undefined);
+    }, 30_000);
+    return () => clearInterval(t);
+  }, [account, refresh]);
 
   useEffect(() => {
     if (accountRef.current && opened.length) refresh().catch(() => undefined);
@@ -212,8 +262,8 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<ShieldedContextValue>(
-    () => ({ account, unlocking, unlock, lock, pools, snapshots, syncing, syncError, refresh, relayer, addToken, createPool }),
-    [account, unlocking, unlock, lock, pools, snapshots, syncing, syncError, refresh, relayer, addToken, createPool],
+    () => ({ account, unlocking, unlock, lock, pools, snapshots, syncing, syncError, refresh, relayer, addToken, createPool, afterTx, stealth, setStealth }),
+    [account, unlocking, unlock, lock, pools, snapshots, syncing, syncError, refresh, relayer, addToken, createPool, afterTx, stealth],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

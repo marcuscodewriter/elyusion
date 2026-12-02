@@ -30,12 +30,27 @@ export async function getRelayerInfo(): Promise<RelayerInfo | null> {
   }
 }
 
-export function relayerFee(relayer: RelayerInfo, pool: Address, amount: bigint): bigint {
+function schedule(relayer: RelayerInfo, pool: Address) {
   const listed = relayer.pools.find((p) => p.pool.toLowerCase() === pool.toLowerCase());
-  const feeBps = listed?.feeBps ?? relayer.feeBps ?? 30;
-  const min = BigInt(listed?.minFee ?? relayer.defaultMinFee ?? '0');
-  const pct = (amount * BigInt(feeBps)) / 10_000n;
+  return { feeBps: BigInt(listed?.feeBps ?? relayer.feeBps ?? 30), min: BigInt(listed?.minFee ?? relayer.defaultMinFee ?? '0') };
+}
+
+export function relayerFee(relayer: RelayerInfo, pool: Address, amount: bigint): bigint {
+  const { feeBps, min } = schedule(relayer, pool);
+  const pct = (amount * feeBps) / 10_000n;
   return pct > min ? pct : min;
+}
+
+/** Largest amount that, with the relayer fee added on top, fits in `total`. */
+export function maxBeforeFee(relayer: RelayerInfo | null | undefined, pool: Address, total: bigint): bigint {
+  if (!relayer || total <= 0n) return total > 0n ? total : 0n;
+  const { feeBps } = schedule(relayer, pool);
+  let a = (total * 10_000n) / (10_000n + feeBps);
+  while (a > 0n && a + relayerFee(relayer, pool, a) > total) {
+    const over = a + relayerFee(relayer, pool, a) - total;
+    a = a > over ? a - over : 0n;
+  }
+  return a;
 }
 
 /** Hands a finished proof to the relayer, which pays gas and submits it. Returns the transaction hash. */

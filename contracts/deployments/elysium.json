@@ -13,7 +13,8 @@
     "ElyusionPrivateSwapRouter": "0x6f2aAa6Bb00B42B8B37e28d6FB04A818e02A606f",
     "ShieldedPool_HYPE": "0xDc2E347395Fa223A16E35c7d201D4D8Fb5F71933",
     "ShieldedPool_USDC": "0xe63FFb80e2400F4B61E7b8d13A1B14Fb38Fb3eEa",
-    "ElyusionStealth": "0x2FE3b539F19c97C8d2613a96C261480912eA8C6b"
+    "ElyusionStealth": "0x2FE3b539F19c97C8d2613a96C261480912eA8C6b",
+    "ElyusionAggregatorSwapRouter": "0x9814A9fD16172028D115B867B04E8905bEf22278"
   },
   "args": {
     "TransactionVerifier": [],
@@ -54,7 +55,16 @@
       "0xbAbe47CF45E042E58eC3Caf84B284b520Dd27a69",
       "0x51A2a24516DeD73D59FcbD46579E8170a1005171"
     ],
-    "ElyusionStealth": []
+    "ElyusionStealth": [],
+    "ElyusionAggregatorSwapRouter": [
+      "0x41BBD0BfE7441B8b2698CbcFC708c71B63E2cE8D",
+      "0x51A2a24516DeD73D59FcbD46579E8170a1005171",
+      "0xbAbe47CF45E042E58eC3Caf84B284b520Dd27a69",
+      [
+        "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5",
+        "0xE783DE89a7F0408687f051e3E6D0BEb62719EbAd"
+      ]
+    ]
   },
   "pools": [
     {

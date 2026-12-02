@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { publicClient } from './chain.js';
 import { account, serial, wallet } from './wallet.js';
 import { settlerAbi, v2RouterAbi, poolFeeAbi } from './abi.js';
+import { listedPrice } from './prices.js';
 
 const { whype, usdc, v2Router, feeSettler } = config.contracts;
 const ready = () => config.settle.enabled && !!account && !!v2Router && !!whype;
@@ -24,7 +25,26 @@ async function bestRoute(token, amount) {
       /* no pair on this path */
     }
   }
+  if (best && !(await fairPrice(token, amount, best.out))) {
+    console.warn(`[settle] V2 price for ${token} is too far below market; holding ${amount} until liquidity improves`);
+    return null;
+  }
   return best;
+}
+
+const decimalsAbi = [{ type: 'function', name: 'decimals', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint8' }] }];
+
+/** A thin pool quotes itself, so slippage alone can't catch a bad price; compare against the market feed. */
+async function fairPrice(token, amount, out) {
+  const [tokenUsd, hypeUsd, decimals] = await Promise.all([
+    listedPrice(token).catch(() => null),
+    listedPrice(zeroAddress).catch(() => null),
+    publicClient.readContract({ address: token, abi: decimalsAbi, functionName: 'decimals' }).catch(() => null),
+  ]);
+  if (!tokenUsd || !hypeUsd || decimals === null) return true;
+  const inUsd = (Number(amount) / 10 ** Number(decimals)) * tokenUsd;
+  const outUsd = (Number(out) / 1e18) * hypeUsd;
+  return outUsd >= inUsd * (1 - config.settle.maxLossBps / 10_000);
 }
 
 const withSlippage = (out) => (out * BigInt(10_000 - config.settle.slippageBps)) / 10_000n;

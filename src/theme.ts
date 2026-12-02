@@ -27,6 +27,8 @@ export const fonts = {
   display: `'Cormorant Garamond', 'Cormorant', Georgia, 'Times New Roman', serif`,
   body: `'Manrope', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif`,
   mono: `'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace`,
+  /** Balances and amounts: geometric, slightly round and heavy, with tabular figures. */
+  numeric: `'Outfit', 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif`,
 };
 
 const config: ThemeConfig = { initialColorMode: 'dark', useSystemColorMode: false };

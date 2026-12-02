@@ -11,7 +11,8 @@ import { HttpError, relay, relayerBalance, relayerInfo } from './src/relayer.js'
 import { settleStatus } from './src/settle.js';
 import { startAnalytics, analyticsSummary } from './src/analytics.js';
 import { walletTokens } from './src/explorer.js';
-import { sponsorCollect, sponsorInfo } from './src/sponsor.js';
+import { announceFromVault, sponsorCollect, sponsorInfo } from './src/sponsor.js';
+import { swapBuild, swapInfo, swapQuote } from './src/swap.js';
 import { resolveFeeRecipient, bridgeChains, bridgeCurrencies, bridgeDeposits, bridgeInfo, bridgeHistory, bridgeQuote, bridgeRequest, bridgeStatus, bridgeSubmitSignature } from './src/bridge.js';
 
 const app = express();
@@ -52,6 +53,12 @@ app.get('/api/wallet/tokens', limiter(60), wrap(async (req, res) => {
 // ---- gas help for collecting tokens from stealth addresses ----------------------------------------
 app.get('/api/stealth/sponsor', (_req, res) => res.json(sponsorInfo()));
 app.post('/api/stealth/sponsor', limiter(6), wrap(async (req, res) => res.json(await sponsorCollect(req.body))));
+app.post('/api/stealth/announce', limiter(10), wrap(async (req, res) => res.json(await announceFromVault(req.body))));
+
+// ---- private swap routing (KyberSwap aggregator proxy) -------------------------------------------
+app.get('/api/swap/info', (_req, res) => res.json(swapInfo()));
+app.get('/api/swap/quote', limiter(120), wrap(async (req, res) => res.set('Cache-Control', 'no-store').json(await swapQuote(req.query))));
+app.post('/api/swap/build', limiter(30), wrap(async (req, res) => res.json(await swapBuild(req.body))));
 
 // ---- bridge (Relay proxy) ----------------------------------------------------------------------
 if (config.bridge.enabled) {

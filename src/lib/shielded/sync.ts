@@ -69,7 +69,7 @@ async function fetchFromLogs(client: PublicClient, pool: Hex, fromBlock: bigint)
       start = end + 1n;
       if (span < 500_000n) span *= 2n;
     } catch (e) {
-      if (span <= 1_000n) throw e;
+      if (span <= 50n) throw e;
       span /= 4n;
     }
   }
@@ -77,15 +77,37 @@ async function fetchFromLogs(client: PublicClient, pool: Hex, fromBlock: bigint)
   return { events, lastBlock: latest };
 }
 
-async function readRoot(client: PublicClient, pool: Hex): Promise<bigint> {
-  return (await client.readContract({ address: pool, abi: shieldedPoolAbi, functionName: 'getLastRoot' })) as bigint;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function readNextIndex(client: PublicClient, pool: Hex): Promise<number> {
+  return Number(await client.readContract({ address: pool, abi: shieldedPoolAbi, functionName: 'nextIndex' }));
+}
+
+/** The pool accepts proofs against any of its last 100 roots, so a tree that matches one of them is usable. */
+async function isUsableRoot(client: PublicClient, pool: Hex, root: bigint): Promise<boolean> {
+  return (await client.readContract({ address: pool, abi: shieldedPoolAbi, functionName: 'isKnownRoot', args: [root] })) as boolean;
+}
+
+function appendEvents(cache: PoolCache, events: CommitmentEvent[]): boolean {
+  const fresh = events.filter((e) => e.index >= cache.events.length).sort((a, b) => a.index - b.index);
+  const added: CommitmentEvent[] = [];
+  for (const e of fresh) {
+    if (e.index !== cache.events.length + added.length) {
+      if (e.index < cache.events.length + added.length) continue;
+      break;
+    }
+    added.push(e);
+  }
+  cache.events.push(...added);
+  cache.tree.append(added.map((e) => e.commitment));
+  return added.length > 0;
 }
 
 /**
  * Brings the local Merkle tree up to date with the chain and (re)discovers the account's notes.
  * Prefers the Elyusion indexer API and transparently falls back to plain RPC logs.
  */
-export async function syncPool(client: PublicClient, pool: PoolConfig, account: ShieldedAccount): Promise<PoolSnapshot> {
+export async function syncPool(client: PublicClient, pool: PoolConfig, account: ShieldedAccount, opts: { rebuilt?: boolean } = {}): Promise<PoolSnapshot> {
   await initPoseidon();
   const chainId = client.chain?.id ?? 0;
   const key = cacheKey(chainId, pool.pool);
@@ -95,35 +117,30 @@ export async function syncPool(client: PublicClient, pool: PoolConfig, account: 
     caches.set(key, cache);
   }
 
-  const have = cache.events.length;
-  let fetched = await fetchFromApi(pool.pool, have);
-  if (!fetched) fetched = await fetchFromLogs(client, pool.pool, have === 0 ? BigInt(contracts.startBlock) : cache.lastBlock + 1n);
+  const fetched = (await fetchFromApi(pool.pool, cache.events.length)) ?? (await fetchFromLogs(client, pool.pool, cache.events.length === 0 ? BigInt(contracts.startBlock) : cache.lastBlock + 1n));
+  appendEvents(cache, fetched.events);
+  if (fetched.lastBlock > cache.lastBlock) cache.lastBlock = fetched.lastBlock;
 
-  // Append only events we have not seen; indexes must be contiguous.
-  const fresh = fetched.events.filter((e) => e.index >= cache!.events.length).sort((a, b) => a.index - b.index);
-  for (const e of fresh) {
-    if (e.index !== cache.events.length) {
-      caches.delete(key);
-      throw new Error('Your balance could not be fully loaded. Tap Refresh to try again.');
+  // The indexer can trail the chain by a few blocks (right after your own transaction, for example).
+  // Whatever it has not seen yet is read straight from the RPC, retrying while a lagging node catches up.
+  for (let attempt = 0; ; attempt++) {
+    const expected = await readNextIndex(client, pool.pool);
+    if (cache.events.length >= expected) break;
+    if (attempt >= 4) break;
+    const from = cache.events.length === 0 ? BigInt(contracts.startBlock) : cache.lastBlock > 50n ? cache.lastBlock - 50n : 0n;
+    const tail = await fetchFromLogs(client, pool.pool, from).catch(() => null);
+    if (tail) {
+      appendEvents(cache, tail.events);
+      if (tail.lastBlock > cache.lastBlock) cache.lastBlock = tail.lastBlock;
     }
-    cache.events.push(e);
+    if (cache.events.length < expected) await sleep(700 * (attempt + 1));
   }
-  cache.tree.append(fresh.map((e) => e.commitment));
-  cache.lastBlock = fetched.lastBlock > cache.lastBlock ? fetched.lastBlock : cache.lastBlock;
 
-  // Safety net: our tree must match the contract's current root.
-  const onChainRoot = await readRoot(client, pool.pool);
-  if (cache.tree.root !== onChainRoot) {
-    // a block may have been mined between the fetch and the root read; try one more incremental pass
-    const again = (await fetchFromApi(pool.pool, cache.events.length)) ?? (await fetchFromLogs(client, pool.pool, cache.lastBlock + 1n));
-    const more = again.events.filter((e) => e.index >= cache!.events.length).sort((a, b) => a.index - b.index);
-    for (const e of more) cache.events.push(e);
-    cache.tree.append(more.map((e) => e.commitment));
-    const root2 = await readRoot(client, pool.pool);
-    if (cache.tree.root !== root2) {
-      caches.delete(key);
-      throw new Error('Your balance was out of date. Please try again.');
-    }
+  if (!(await isUsableRoot(client, pool.pool, cache.tree.root))) {
+    // Local copy diverged (for example after a reorg or an indexer reset): rebuild it from the chain once.
+    caches.delete(key);
+    if (!opts.rebuilt) return syncPool(client, pool, account, { rebuilt: true });
+    throw new Error('Your balance could not be loaded right now. Tap Refresh in a moment.');
   }
 
   // Discover the account's notes among newly added events.

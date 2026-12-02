@@ -17,7 +17,6 @@
     "contracts:compile": "npm --prefix contracts run compile",
     "contracts:test": "npm --prefix contracts test",
     "circuits:build": "npm --prefix contracts run circuits:build",
-    "deploy:testnet": "npm --prefix contracts run deploy:testnet",
     "deploy:mainnet": "npm --prefix contracts run deploy:mainnet",
     "abis": "node contracts/scripts/export-abis.js",
     "server": "npm --prefix server start",

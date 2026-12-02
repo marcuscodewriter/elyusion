@@ -1,6 +1,6 @@
 import { getDefaultConfig } from '@rainbow-me/rainbowkit';
-import { http } from 'wagmi';
-import { activeChain } from './chains';
+import type { Transport } from 'viem';
+import { activeChain, rpcTransport } from './chains';
 import { env } from './env';
 
 /**
@@ -11,6 +11,6 @@ export const wagmiConfig = getDefaultConfig({
   appName: 'Elyusion',
   projectId: env.walletConnectProjectId,
   chains: [activeChain],
-  transports: { [activeChain.id]: http(activeChain.rpcUrls.default.http[0]) } as Record<number, ReturnType<typeof http>>,
+  transports: { [activeChain.id]: rpcTransport() } as Record<number, Transport>,
   ssr: false,
 });

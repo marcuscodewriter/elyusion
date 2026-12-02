@@ -1,6 +1,6 @@
-import { createWalletClient, encodeFunctionData, erc20Abi, getAbiItem, http, type Address, type Hex, type PublicClient } from 'viem';
+import { createWalletClient, encodeFunctionData, erc20Abi, getAbiItem, type Address, type Hex, type PublicClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { activeChain } from '../config/chains';
+import { activeChain, rpcTransport } from '../config/chains';
 import { api } from './api';
 
 export interface Holding {
@@ -25,8 +25,9 @@ async function tokensSentTo(client: PublicClient, addresses: Address[], fromBloc
       const logs = await client.getLogs({ event: transferEvent, args: { to: addresses }, fromBlock: start, toBlock: end });
       for (const l of logs) tokens.add(lc(l.address));
       start = end + 1n;
+      if (span < 500_000n) span *= 2n;
     } catch (e) {
-      if (span <= 1_000n) throw e;
+      if (span <= 50n) throw e;
       span /= 4n;
     }
   }
@@ -59,51 +60,75 @@ interface CollectArgs {
   announcementTx: Hex;
   to: Address;
   tokens: Holding[];
-  /** HYPE the payment itself brought, which is swept last */
-  hype: bigint;
   step: (s: string) => void;
 }
 
-/** Moves every token and the HYPE at a stealth address to `to`. If it has no HYPE for gas, the relayer tops it up. */
-export async function collectAll({ client, privateKey, announcementTx, to, tokens, hype, step }: CollectArgs): Promise<Hex | undefined> {
+const MOVE_GAS = 21_500n;
+
+/** Base fee with a small headroom. Elysium charges only the base fee and refunds the rest to the sender. */
+async function tightPrice(client: PublicClient, headroomPct: bigint): Promise<bigint> {
+  const block = await client.getBlock();
+  const base = block.baseFeePerGas ?? (await client.getGasPrice());
+  return (base * (100n + headroomPct)) / 100n;
+}
+
+/**
+ * HYPE below this costs more in network fees to move than it is worth, so nobody can ever collect it.
+ * Payments holding only that much count as collected.
+ */
+export async function dustLimit(client: PublicClient): Promise<bigint> {
+  return MOVE_GAS * 2n * (await tightPrice(client, 5n));
+}
+
+/**
+ * Moves every token and all the HYPE at a stealth address to `to`. If it has no HYPE for gas, the relayer tops it
+ * up with just enough. HYPE is swept last with an exact fee, so at most a few billionths of a HYPE stay behind.
+ */
+export async function collectAll({ client, privateKey, announcementTx, to, tokens, step }: CollectArgs): Promise<Hex | undefined> {
   const account = privateKeyToAccount(privateKey);
-  const wallet = createWalletClient({ account, chain: activeChain, transport: http(activeChain.rpcUrls.default.http[0]) });
-  let gasPrice = await client.getGasPrice();
+  const wallet = createWalletClient({ account, chain: activeChain, transport: rpcTransport() });
+  const startHype = await client.getBalance({ address: account.address });
   let last: Hex | undefined;
+  let sponsor: Address | undefined;
 
   if (tokens.length) {
     step('Working out the network fee…');
     const gas = await Promise.all(tokens.map((t) => client.estimateGas({ account: account.address, to: t.token, data: encodeTransfer(to, t.balance) })));
-    const needed = gas.reduce((a, b) => a + b, 0n) * gasPrice * 2n;
-    const have = await client.getBalance({ address: account.address });
-    if (have < needed) {
+    const limits = gas.map((g) => (g * 110n) / 100n);
+    let gasPrice = await tightPrice(client, 10n);
+    const needed = limits.reduce((a, b) => a + b, 0n) * gasPrice;
+    if (startHype < needed) {
       step('Covering the network fee for you…');
       const { data } = await api
-        .post<{ sponsored: boolean; gasPrice?: string }>('/stealth/sponsor', { stealthAddress: account.address, announcementTx, to, tokens: tokens.map((t) => t.token) })
+        .post<{ sponsored: boolean; gasPrice?: string; from?: Address }>('/stealth/sponsor', { stealthAddress: account.address, announcementTx, to, tokens: tokens.map((t) => t.token) })
         .catch((e) => {
           throw new Error(e?.response?.data?.error ?? 'Could not cover the network fee right now. Please try again later.');
         });
       if (data.gasPrice) gasPrice = BigInt(data.gasPrice);
+      if (data.sponsored) sponsor = data.from;
     }
     for (let i = 0; i < tokens.length; i++) {
       const t = tokens[i]!;
       step(`Moving ${t.symbol}…`);
-      last = await wallet.writeContract({ address: t.token, abi: erc20Abi, functionName: 'transfer', args: [to, t.balance], gas: (gas[i]! * 12n) / 10n, gasPrice });
+      last = await wallet.writeContract({ address: t.token, abi: erc20Abi, functionName: 'transfer', args: [to, t.balance], gas: limits[i]!, gasPrice });
       await client.waitForTransactionReceipt({ hash: last });
     }
   }
 
-  if (hype > 0n) {
-    const gas = await client.estimateGas({ account: account.address, to, value: 1n });
-    const price = await client.getGasPrice();
-    const cost = (gas * price * 15n) / 10n;
-    const bal = await client.getBalance({ address: account.address });
-    if (bal > cost) {
-      step('Moving HYPE…');
-      last = await wallet.sendTransaction({ to, value: bal - cost, gas: (gas * 12n) / 10n, gasPrice: price });
+  // HYPE the payment brought goes to `to`; what is left of a gas top-up goes back to whoever paid it.
+  const dest = sponsor && startHype === 0n ? sponsor : to;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [bal, gas, price] = await Promise.all([client.getBalance({ address: account.address }), client.estimateGas({ account: account.address, to: dest, value: 1n }), tightPrice(client, 2n)]);
+    const cost = gas * price;
+    if (bal <= cost * 2n) break;
+    step('Moving HYPE…');
+    try {
+      last = await wallet.sendTransaction({ to: dest, value: bal - cost, gas, gasPrice: price });
       await client.waitForTransactionReceipt({ hash: last });
-    } else if (!tokens.length) {
-      throw new Error('This payment is too small to cover the network fee');
+      break;
+    } catch (e) {
+      // the base fee moved between reading it and sending; read it again
+      if (!/fee|underpriced|insufficient funds/i.test(String((e as Error)?.message ?? e))) throw e;
     }
   }
   return last;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useAccount, usePublicClient } from 'wagmi';
 import { erc20Abi, zeroAddress, type Address, type PublicClient } from 'viem';
 import { shieldedPoolAbi } from '../abi';
@@ -43,25 +44,21 @@ export function usePoolParams(pool?: PoolConfig) {
   return { params, reload: load };
 }
 
-/** Public (non-shielded) balance of the connected wallet in a pool's asset. */
+/** Public (non-shielded) balance of the connected wallet in a pool's asset. Reloaded by `afterTx` with every other vault query. */
 export function usePublicBalance(token: Address | undefined, owner?: Address) {
   const client = usePublicClient() as PublicClient | undefined;
   const { address } = useAccount();
   const who = owner ?? address;
-  const [balance, setBalance] = useState<bigint>();
+  const q = useQuery({
+    queryKey: ['vault', 'public-balance', who?.toLowerCase(), token?.toLowerCase()],
+    queryFn: () =>
+      token === zeroAddress ? client!.getBalance({ address: who! }) : client!.readContract({ address: token!, abi: erc20Abi, functionName: 'balanceOf', args: [who!] }),
+    enabled: !!client && !!who && !!token,
+    refetchInterval: 20_000,
+  });
+  const { refetch } = q;
   const reload = useCallback(async () => {
-    if (!client || !who || !token) return setBalance(undefined);
-    try {
-      const b = token === zeroAddress ? await client.getBalance({ address: who }) : await client.readContract({ address: token, abi: erc20Abi, functionName: 'balanceOf', args: [who] });
-      setBalance(b);
-    } catch {
-      setBalance(undefined);
-    }
-  }, [client, who, token]);
-  useEffect(() => {
-    reload();
-    const t = setInterval(reload, 20_000);
-    return () => clearInterval(t);
-  }, [reload]);
-  return { balance, reload };
+    await refetch();
+  }, [refetch]);
+  return { balance: who && token ? q.data : undefined, reload };
 }

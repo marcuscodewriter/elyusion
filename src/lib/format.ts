@@ -22,6 +22,13 @@ export function fmtUnits(value: bigint | undefined, decimals: number, maxDecimal
   return fmtNumber(formatUnits(value, decimals), maxDecimals);
 }
 
+/** `pct` percent of `max`, as a plain decimal string (exact; no floating point rounding). */
+export function percentOf(max: bigint, pct: number, decimals: number): string {
+  const v = pct >= 100 ? max : (max * BigInt(pct)) / 100n;
+  const s = formatUnits(v, decimals);
+  return s.includes('.') ? s.replace(/\.?0+$/, '') : s;
+}
+
 /** Parse a user-typed decimal string. Returns `undefined` for empty / invalid input. */
 export function parseAmount(input: string, decimals: number): bigint | undefined {
   const s = input.trim().replace(/,/g, '');

@@ -1,7 +1,14 @@
-import { defineChain } from 'viem';
+import { defineChain, fallback, http } from 'viem';
 import { env } from './env';
 
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11' as const;
+const PUBLIC_RPC = 'https://rpc.elysium.kinetiq.xyz';
+
+/** VITE_RPC_URL may list several endpoints separated by commas; the public endpoint is always the last resort. */
+const configuredRpcs = env.rpcUrl
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
 
 /**
  * Elysium - an Arbitrum Orbit L2 settling to HyperEVM. Native gas token: HYPE (18 decimals).
@@ -11,42 +18,35 @@ export const elysium = defineChain({
   id: 99901,
   name: 'Elysium',
   nativeCurrency: { name: 'HYPE', symbol: 'HYPE', decimals: 18 },
-  rpcUrls: { default: { http: [env.chainId === 99901 && env.rpcUrl ? env.rpcUrl : 'https://rpc.elysium.kinetiq.xyz'] } },
+  rpcUrls: { default: { http: [...new Set(env.chainId === 99901 ? [...configuredRpcs, PUBLIC_RPC] : [PUBLIC_RPC])] } },
   blockExplorers: {
     default: { name: 'Elysium Explorer', url: env.chainId === 99901 && env.explorerUrl ? env.explorerUrl : 'https://elysium.kinetiq.xyz' },
   },
   contracts: { multicall3: { address: MULTICALL3 } },
 });
 
-export const elysiumTestnet = defineChain({
-  id: 99801,
-  name: 'Elysium Testnet',
-  nativeCurrency: { name: 'HYPE', symbol: 'HYPE', decimals: 18 },
-  rpcUrls: {
-    default: { http: [env.chainId === 99801 && env.rpcUrl ? env.rpcUrl : 'https://testnet-rpc.elysium.kinetiq.xyz'] },
-  },
-  blockExplorers: {
-    default: {
-      name: 'Elysium Testnet Explorer',
-      url: env.chainId === 99801 && env.explorerUrl ? env.explorerUrl : 'https://testnet.elysium.kinetiq.xyz',
-    },
-  },
-  contracts: { multicall3: { address: MULTICALL3 } },
-  testnet: true,
-});
-
+/** In-process development chain (`npx hardhat node`). */
 export const localChain = defineChain({
   id: 31337,
   name: 'Local Hardhat',
   nativeCurrency: { name: 'HYPE', symbol: 'HYPE', decimals: 18 },
-  rpcUrls: { default: { http: [env.chainId === 31337 && env.rpcUrl ? env.rpcUrl : 'http://127.0.0.1:8545'] } },
-  testnet: true,
+  rpcUrls: { default: { http: [env.chainId === 31337 && configuredRpcs[0] ? configuredRpcs[0] : 'http://127.0.0.1:8545'] } },
 });
 
-const ALL = [elysium, elysiumTestnet, localChain] as const;
+const ALL = [elysium, localChain] as const;
 
 /** The chain this deployment of the site talks to. */
 export const activeChain = ALL.find((c) => c.id === env.chainId) ?? elysium;
+
+/**
+ * Batched JSON-RPC with retries, falling through the configured endpoints in order. Batching turns the many small
+ * reads of a page load into a handful of requests, which keeps shared endpoints from answering 429.
+ */
+export function rpcTransport() {
+  const urls = activeChain.rpcUrls.default.http;
+  const one = (u: string) => http(u, { batch: { batchSize: 50, wait: 20 }, retryCount: 4, retryDelay: 300, timeout: 20_000 });
+  return urls.length > 1 ? fallback(urls.map(one), { rank: false }) : one(urls[0]!);
+}
 
 export const explorerUrl = (activeChain.blockExplorers as { default: { url: string } } | undefined)?.default.url ?? '';
 export const explorerTx = (hash: string) => (explorerUrl ? `${explorerUrl}/tx/${hash}` : '');

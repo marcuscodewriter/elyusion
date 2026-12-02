@@ -11,7 +11,9 @@ const cache = new Map(); // lowercase token -> { at, price }
 const TTL = 5 * 60_000;
 const lc = (s) => String(s).toLowerCase();
 
-async function listedPrice(token) {
+/** Price from the external price feed only, never derived from on-chain pools. */
+export async function listedPrice(token) {
+  if (config.contracts.whype && lc(token) === lc(config.contracts.whype)) token = zeroAddress;
   const data = await relayFetch('/currencies/token/price/v2', { query: { address: token, chainId: config.chainId } });
   const p = Number(data?.price);
   return Number.isFinite(p) && p > 0 ? p : null;

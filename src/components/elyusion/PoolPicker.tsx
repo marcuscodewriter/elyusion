@@ -32,11 +32,11 @@ import { fonts, palette } from '../../theme';
 import { RoundImage } from '../bridge/TokenLogo';
 import { toPoolConfig, useTokenOptions, type TokenOption, type TokenSource } from './useTokenOptions';
 
-const SOURCE_LABEL: Record<TokenSource, string> = { wallet: 'In your wallet', vault: 'In your vault', all: '' };
+const SOURCE_LABEL: Record<TokenSource, string> = { wallet: 'In your wallet', vault: 'In your vault', combined: 'Available', all: '' };
 
 /**
- * Token selector for the vault tools. `source` decides which balance is shown: the connected wallet (deposits,
- * stealth payments), the private vault (withdrawals, swaps, transfers) or none (the token you swap into).
+ * Token selector for the vault tools. `source` decides which balance is shown: the connected wallet (deposits),
+ * the private vault (withdrawals), wallet and vault together (swaps, transfers, stealth payments) or none.
  * With `tokenOnly` any token works and no vault pool is needed.
  */
 export default function PoolPicker({
@@ -227,7 +227,7 @@ function TokenModal({
           </Text>
           {SOURCE_LABEL[source] && (
             <Text fontSize="xs" color={palette.muted} mt={1} fontWeight={400}>
-              Balances shown are {source === 'wallet' ? 'in your wallet' : 'in your private vault'}.
+              Balances shown are {source === 'wallet' ? 'in your wallet' : source === 'combined' ? 'your wallet and vault together' : 'in your private vault'}.
             </Text>
           )}
         </ModalHeader>

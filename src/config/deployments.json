@@ -11,7 +11,8 @@
       "ElyusionPrivateSwapRouter": "0x6f2aAa6Bb00B42B8B37e28d6FB04A818e02A606f",
       "ShieldedPool_HYPE": "0xDc2E347395Fa223A16E35c7d201D4D8Fb5F71933",
       "ShieldedPool_USDC": "0xe63FFb80e2400F4B61E7b8d13A1B14Fb38Fb3eEa",
-      "ElyusionStealth": "0x2FE3b539F19c97C8d2613a96C261480912eA8C6b"
+      "ElyusionStealth": "0x2FE3b539F19c97C8d2613a96C261480912eA8C6b",
+      "ElyusionAggregatorSwapRouter": "0x9814A9fD16172028D115B867B04E8905bEf22278"
     },
     "infra": {
       "whype": "0xbA876237B0F021A6c6D852d6c26E107997cC5E81",

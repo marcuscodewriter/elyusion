@@ -28,6 +28,7 @@ import { addressLabel, executeQuote, fetchQuote, isNative, isValidAddressFor, ta
 import { fmtNumber, parseAmount, shortAddress } from '../../lib/format';
 import { fonts, palette } from '../../theme';
 import AmountInput from '../ui/AmountInput';
+import PercentButtons from '../ui/PercentButtons';
 import Panel from '../ui/Panel';
 import BridgeProgress from './BridgeProgress';
 import DepositPanel from './DepositPanel';
@@ -166,7 +167,7 @@ export default function BridgeWidget() {
     setAmount(out?.amountFormatted ? trimDecimals(out.amountFormatted, 8) : amount);
   };
 
-  const setMax = () => {
+  const setPercent = (pct: number) => {
     if (!from || fromBalance === undefined || !fromChain) return;
     let v = fromBalance;
     if (isNative(fromChain, from.token.address)) {
@@ -174,6 +175,7 @@ export default function BridgeWidget() {
       const reserve = gas > 0n ? (gas * 3n) / 2n : fromBalance / 100n;
       v = fromBalance > reserve ? fromBalance - reserve : 0n;
     }
+    if (pct < 100) v = (fromBalance * BigInt(pct)) / 100n;
     setAmount(trimDecimals(formatUnits(v, from.token.decimals), Math.min(from.token.decimals, 8)));
   };
 
@@ -368,7 +370,7 @@ export default function BridgeWidget() {
             onPick={fromModal.onOpen}
             footerLeft={usd(quote?.details.currencyIn?.amountUsd)}
             balance={!depositMode && from && fromBalance !== undefined ? fmtNumber(formatUnits(fromBalance, from.token.decimals), 6) : undefined}
-            onMax={!depositMode && fromBalance ? setMax : undefined}
+            onPercent={!depositMode && fromBalance ? setPercent : undefined}
             danger={insufficient}
           >
             <AmountInput
@@ -647,12 +649,12 @@ interface SideBoxProps {
   onPick: () => void;
   footerLeft?: string;
   balance?: string;
-  onMax?: () => void;
+  onPercent?: (pct: number) => void;
   danger?: boolean;
   children: React.ReactNode;
 }
 
-function SideBox({ label, chain, side, loading, onPick, footerLeft, balance, onMax, danger, children }: SideBoxProps) {
+function SideBox({ label, chain, side, loading, onPick, footerLeft, balance, onPercent, danger, children }: SideBoxProps) {
   return (
     <Box
       borderRadius="xl"
@@ -705,18 +707,14 @@ function SideBox({ label, chain, side, loading, onPick, footerLeft, balance, onM
           </Button>
         )}
       </Flex>
-      <Flex justify="space-between" align="center" mt={1} minH="20px" fontSize="xs" color={palette.muted}>
+      <Flex justify="space-between" align="center" mt={1} minH="20px" fontSize="xs" color={palette.muted} gap={2} flexWrap="wrap">
         <Text>{footerLeft}</Text>
         {balance !== undefined && (
-          <HStack spacing={2}>
+          <HStack spacing={2} flexWrap="wrap" justify="flex-end" rowGap={1} ml="auto">
             <Text color={danger ? palette.danger : palette.muted}>
               Balance <Text as="span" fontFamily={fonts.mono} color={danger ? palette.danger : palette.soft}>{balance}</Text>
             </Text>
-            {onMax && (
-              <Button size="xs" variant="ghost" h="18px" px={1.5} fontSize="10px" letterSpacing="0.12em" color={palette.gilt} onClick={onMax}>
-                MAX
-              </Button>
-            )}
+            {onPercent && <PercentButtons onPick={onPercent} />}
           </HStack>
         )}
       </Flex>

@@ -8,9 +8,9 @@
     "test": "hardhat test",
     "test:fork": "FORK_ELYSIUM=1 hardhat test test/fork.test.js",
     "circuits:build": "node scripts/build-circuits.js",
-    "deploy:testnet": "hardhat run scripts/deploy.js --network elysiumTestnet",
     "deploy:mainnet": "hardhat run scripts/deploy.js --network elysium",
     "deploy:local": "hardhat run scripts/deploy.js --network hardhat",
+    "deploy:swap-router": "hardhat run scripts/deploy-swap-router.js --network elysium",
     "verify": "hardhat run scripts/verify.js"
   },
   "devDependencies": {

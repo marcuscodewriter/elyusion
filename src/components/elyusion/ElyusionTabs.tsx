@@ -1,6 +1,7 @@
 import { Box, Flex, Text } from '@chakra-ui/react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { useAccount } from 'wagmi';
 import { FaExchangeAlt, FaEyeSlash, FaLock, FaUserSecret } from 'react-icons/fa';
 import ShieldedGate from './ShieldedGate';
 import StealthPanel from './StealthPanel';
@@ -23,6 +24,7 @@ const TABS = [
 export default function ElyusionTabs() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { address } = useAccount();
   const active = TABS.find((t) => pathname.startsWith(`/${t.key}`))?.key ?? 'vault';
 
   return (
@@ -86,8 +88,9 @@ export default function ElyusionTabs() {
       </Flex>
 
       <AnimatePresence mode="wait">
+        {/* keyed by wallet too: switching wallets starts every tool from a clean slate */}
         <MotionBox
-          key={active}
+          key={`${active}:${address ?? ''}`}
           role="tabpanel"
           initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
           animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}

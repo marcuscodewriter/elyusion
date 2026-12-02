@@ -13,7 +13,7 @@ export function useTx() {
   const [status, setStatus] = useState<string>('');
 
   const run = useCallback(
-    async <T,>(label: string, fn: (setStep: (s: string) => void) => Promise<T>, opts: { success?: string; quiet?: boolean } = {}): Promise<T | undefined> => {
+    async <T,>(label: string, fn: (setStep: (s: string) => void) => Promise<T>, opts: { success?: string; quiet?: boolean; silentErrors?: boolean } = {}): Promise<T | undefined> => {
       setPending(true);
       setStatus(label);
       try {
@@ -37,7 +37,7 @@ export function useTx() {
         return res;
       } catch (e) {
         const msg = errorMessage(e);
-        if (!/user rejected|user denied|rejected the request/i.test(msg)) {
+        if (!opts.silentErrors && !/user rejected|user denied|rejected the request|cancelled the request/i.test(msg)) {
           toast({ title: `${label} failed`, description: msg, status: 'error', duration: 12000, isClosable: true, position: 'bottom-right' });
         }
         return undefined;

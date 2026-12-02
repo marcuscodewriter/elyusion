@@ -15,7 +15,10 @@ export interface PoolConfig {
 
 export interface ContractConfig {
   stealth?: Address;
+  /** legacy private swap router (Uniswap V2 only) */
   swapRouter?: Address;
+  /** private swap router that routes through the DEX aggregator */
+  aggregatorRouter?: Address;
   /** opens (and registers) the shielded pool for any ERC-20 */
   poolFactory?: Address;
   feeSettler?: Address;
@@ -74,6 +77,7 @@ export function loadContracts(chainId: number = activeChain.id): ContractConfig 
   return {
     stealth: pick(a.stealth, c.ElyusionStealth),
     swapRouter: pick(a.swapRouter, c.ElyusionPrivateSwapRouter),
+    aggregatorRouter: pick(a.aggregatorRouter, c.ElyusionAggregatorSwapRouter),
     poolFactory: pick(a.poolFactory, c.ElyusionPoolFactory),
     feeSettler: pick(c.ElyusionFeeSettler),
     pools,

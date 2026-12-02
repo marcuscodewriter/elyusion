@@ -30,8 +30,10 @@ import { useShielded } from '../../context/ShieldedContext';
 import { NO_LIMIT, usePoolParams, usePublicBalance } from '../../hooks/usePoolData';
 import { useTx } from '../../hooks/useTx';
 import { fmtUnits, parseAmount } from '../../lib/format';
-import { buildConsolidate, buildShield, buildUnshield, ensureAllowance, submitDirect, submitRelayed } from '../../lib/shielded/ops';
+import { buildShield, buildUnshield, ensureAllowance, submitDirect } from '../../lib/shielded/ops';
 import { syncPool } from '../../lib/shielded/sync';
+import { ensureSpendable, relayOpts, submit, usableWallet } from '../../lib/shielded/flow';
+import { maxBeforeFee } from '../../lib/shielded/relayer';
 import AmountInput from '../ui/AmountInput';
 import Panel from '../ui/Panel';
 import PoolPicker from './PoolPicker';
@@ -43,7 +45,7 @@ export default function VaultPanel() {
   const { address } = useAccount();
   const publicClient = usePublicClient() as PublicClient;
   const { data: walletClient } = useWalletClient();
-  const { account, pools, snapshots, refresh, syncing, syncError, relayer } = useShielded();
+  const { account, pools, snapshots, refresh, afterTx, syncing, syncError, relayer } = useShielded();
   const { run, pending, status } = useTx();
   const { onCopy, hasCopied } = useClipboard(account?.address ?? '');
 
@@ -54,7 +56,7 @@ export default function VaultPanel() {
   const [useRelayer, setUseRelayer] = useState(true);
 
   const { params } = usePoolParams(pool);
-  const { balance: publicBalance, reload: reloadPublic } = usePublicBalance(pool?.token);
+  const { balance: publicBalance } = usePublicBalance(pool?.token);
   const snap = pool ? snapshots[pool.pool.toLowerCase()] : undefined;
 
   useEffect(() => {
@@ -85,7 +87,8 @@ export default function VaultPanel() {
       step('Confirm the deposit in your wallet…');
       const hash = await submitDirect(publicClient, walletClient, address, pool, built);
       setShieldAmt('');
-      await Promise.all([refresh(pool.pool), reloadPublic()]);
+      step('Updating your balance…');
+      await afterTx([pool.pool]);
       return hash;
     }, { success: 'Deposited. Your tokens are now private.' });
 
@@ -93,37 +96,17 @@ export default function VaultPanel() {
     run('Withdraw', async (step) => {
       if (!pool || !account || !unshieldWei || unshieldWei <= 0n) throw new Error('Enter an amount');
       if (!isAddress(recipient)) throw new Error('Enter a valid recipient address');
-      const viaRelayer = useRelayer && !!relayer;
-      step('Updating your balance…');
-      const fresh = await syncPool(publicClient, pool, account);
+      const ctx = { client: publicClient, account, pool, relayer, useRelayer, walletClient: walletClient ?? undefined, address, step };
+      const opts = relayOpts(ctx, unshieldWei);
+      const fresh = await ensureSpendable(ctx, unshieldWei + (opts.fee ?? 0n));
       step('Preparing your private transaction… (a few seconds)');
-      const built = await buildUnshield(fresh, account, recipient as Address, unshieldWei, viaRelayer ? { relayer: relayer!.address, fee } : {});
-      let hash;
-      if (viaRelayer) {
-        step('Sending privately…');
-        hash = await submitRelayed(publicClient, pool, built);
-      } else {
-        if (!walletClient || !address) throw new Error('Connect a wallet');
-        step('Confirm in your wallet…');
-        hash = await submitDirect(publicClient, walletClient, address, pool, built);
-      }
+      const built = await buildUnshield(fresh, account, recipient as Address, unshieldWei, opts);
+      const hash = await submit(ctx, built);
       setUnshieldAmt('');
-      await Promise.all([refresh(pool.pool), reloadPublic()]);
+      step('Updating your balance…');
+      await afterTx([pool.pool]);
       return hash;
     }, { success: 'Withdrawn' });
-
-  const doConsolidate = () =>
-    run('Combine balance', async (step) => {
-      if (!pool || !account || !walletClient || !address) throw new Error('Connect a wallet');
-      step('Updating your balance…');
-      const fresh = await syncPool(publicClient, pool, account);
-      step('Preparing your private transaction… (a few seconds)');
-      const built = await buildConsolidate(fresh, account);
-      step('Confirm in your wallet…');
-      const hash = await submitDirect(publicClient, walletClient, address, pool, built);
-      await refresh(pool.pool);
-      return hash;
-    });
 
   return (
     <VStack spacing={6} align="stretch">
@@ -147,7 +130,7 @@ export default function VaultPanel() {
           {totals.map(({ pool: p, snap: s }) => (
             <Stat key={p.pool} bg="rgba(4, 8, 18, 0.5)" border="1px solid" borderColor={palette.border} borderRadius="xl" p={4} transition="border-color .3s" _hover={{ borderColor: palette.borderStrong }}>
               <StatLabel fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.2em" color={palette.muted}>{p.symbol}</StatLabel>
-              <StatNumber fontFamily={fonts.display} fontWeight={500} fontSize="3xl" lineHeight="1.2">{fmtUnits(s?.balance ?? 0n, p.decimals, 6)}</StatNumber>
+              <StatNumber fontFamily={fonts.numeric} fontWeight={500} fontSize="3xl" lineHeight="1.2" letterSpacing="-0.01em" sx={{ fontVariantNumeric: 'tabular-nums' }}>{fmtUnits(s?.balance ?? 0n, p.decimals, 6)}</StatNumber>
             </Stat>
           ))}
         </SimpleGrid>
@@ -179,17 +162,7 @@ export default function VaultPanel() {
                   <FormLabel fontSize="sm" color="#8a98b8">
                     Amount <Text as="span" color="#56637f">(in your wallet: {fmtUnits(publicBalance, pool?.decimals ?? 18, 6)} {pool?.symbol})</Text>
                   </FormLabel>
-                  <AmountInput
-                    value={shieldAmt}
-                    onChange={setShieldAmt}
-                    decimals={pool?.decimals}
-                    onMax={() => {
-                      if (publicBalance === undefined || !pool) return;
-                      const gasReserve = pool.token === zeroAddress ? 10n ** 16n : 0n; // keep 0.01 HYPE for gas
-                      const max = publicBalance > gasReserve ? publicBalance - gasReserve : 0n;
-                      setShieldAmt((Number(max) / 10 ** pool.decimals).toString());
-                    }}
-                  />
+                  <AmountInput value={shieldAmt} onChange={setShieldAmt} decimals={pool?.decimals} max={pool && publicBalance !== undefined ? usableWallet(pool, publicBalance) : undefined} />
                   {params && pool && params.depositLimit < NO_LIMIT && <Text fontSize="xs" color="#56637f" mt={1}>Most you can deposit at once: {fmtUnits(params.depositLimit, pool.decimals)} {pool.symbol}</Text>}
                 </FormControl>
                 <Button onClick={doShield} isLoading={pending} loadingText={status || 'Working…'} isDisabled={!shieldWei || shieldWei === 0n}>
@@ -208,7 +181,7 @@ export default function VaultPanel() {
                 </FormControl>
                 <FormControl>
                   <FormLabel fontSize="sm" color="#8a98b8">Amount <Text as="span" color="#56637f">(in your vault: {fmtUnits(snap?.balance ?? 0n, pool?.decimals ?? 18, 6)} {pool?.symbol})</Text></FormLabel>
-                  <AmountInput value={unshieldAmt} onChange={setUnshieldAmt} decimals={pool?.decimals} />
+                  <AmountInput value={unshieldAmt} onChange={setUnshieldAmt} decimals={pool?.decimals} max={pool && snap ? maxBeforeFee(useRelayer ? relayer : null, pool.pool, snap.balance) : undefined} />
                 </FormControl>
                 <FormControl>
                   <FormLabel fontSize="sm" color="#8a98b8">Send to (a brand-new address keeps you most private)</FormLabel>
@@ -225,11 +198,6 @@ export default function VaultPanel() {
                 <Button onClick={doUnshield} isLoading={pending} loadingText={status || 'Working…'} isDisabled={!unshieldWei || unshieldWei === 0n}>
                   Withdraw {pool?.symbol}
                 </Button>
-                {snap && snap.unspent.length > 1 && (
-                  <Button size="sm" variant="subtle" onClick={doConsolidate} isDisabled={pending}>
-                    Large withdrawal not going through? Combine your balance
-                  </Button>
-                )}
               </VStack>
             </TabPanel>
           </TabPanels>

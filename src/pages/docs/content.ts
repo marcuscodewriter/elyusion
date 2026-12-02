@@ -27,7 +27,7 @@ export const DOCS: DocPage[] = [
         'Bridge: swap any token on one chain for any token on another, with or without a connected wallet.',
       ] },
       { t: 'h', text: 'Network' },
-      { t: 'ul', items: ['Elysium mainnet: chain ID 99901, RPC https://rpc.elysium.kinetiq.xyz', 'Elysium testnet: chain ID 99801, RPC https://testnet-rpc.elysium.kinetiq.xyz', 'Native token: HYPE (18 decimals)'] },
+      { t: 'ul', items: ['Elysium: chain ID 99901, RPC https://rpc.elysium.kinetiq.xyz', 'Native token: HYPE (18 decimals)'] },
     ],
   },
   {
@@ -72,7 +72,7 @@ export const DOCS: DocPage[] = [
     blocks: [
       { t: 'p', text: 'With stealth payments, each payment lands at a brand-new address that only you can open, so nobody can see who paid you or add up what you received.' },
       { t: 'h', text: 'Receiving' },
-      { t: 'ul', items: ['Open Stealth, then Receive, and click "Set up private receiving". This is a free signature.', 'Click "Turn on for my wallet". This is one transaction, and afterwards anyone can pay your normal wallet address privately.', 'Click "Check for payments" whenever you want to see what has arrived.', 'Click "Collect" to move HYPE to your wallet, or to a brand-new address for the most privacy.'] },
+      { t: 'ul', items: ['Open Stealth, then Receive, and click "Unlock private receiving". This is a free signature.', 'Click "Turn on for my wallet". This is one transaction, and afterwards anyone can pay your normal wallet address privately.', 'Click "Check for payments" whenever you want to see what has arrived.', 'Click "Collect" to move HYPE to your wallet, or to a brand-new address for the most privacy.'] },
       { t: 'h', text: 'Collecting any token' },
       { t: 'p', text: '"Check for payments" lists every payment address with everything it holds: HYPE and any other token. "Collect" moves all of it to your wallet, or to the address you enter. Moving a token needs a little HYPE for the network fee; if the payment address has none, Elyusion\'s relayer sends just enough to cover it, free of charge (within a daily limit).' },
       { t: 'p', text: '"Copy key" is a backup: import that key into a wallet such as MetaMask or Rabby ("Import account" with a private key) to open the payment address there. Treat the key like a password: anyone who has it can move those funds.' },
@@ -118,12 +118,11 @@ export const DOCS: DocPage[] = [
       ] },
       { t: 'h', text: 'Trust assumptions' },
       { t: 'ul', items: [
-        'The Groth16 proving key comes from a development trusted setup unless a multi-party ceremony has been run for this deployment. A production deployment should use one.',
-        'Pools ship with no deposit limit. The pool owner can still set one, pause new deposits (withdrawals always work) and change the fee within contract limits. The owner cannot move user funds.',
+        'The Groth16 proving key comes from a multi-party ceremony.',
+        'Pools ship with no deposit limit. The pool owner can still set one and pause new deposits (withdrawals always work). The owner cannot move user funds.',
         'Fee-on-transfer and rebasing tokens are not supported: a deposit of such a token reverts or can leave the pool short. Only open pools for standard ERC-20s.',
         'The relayer never sees your keys or notes.',
       ] },
-      { t: 'p', text: 'This software has not been audited. Do not deposit more than you can afford to lose.' },
     ],
   },
   {

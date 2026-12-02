@@ -7,9 +7,9 @@ const str = (key: string, fallback = ''): string => {
 };
 
 export const env = {
-  /** 99901 = Elysium mainnet, 99801 = Elysium testnet, 31337 = local Hardhat node. */
+  /** 99901 = Elysium, 31337 = local Hardhat node. */
   chainId: Number(str('VITE_CHAIN_ID', '99901')),
-  /** Optional RPC override for the browser (use a private / rate-limit-free endpoint in production). */
+  /** Browser RPC endpoints, comma separated and tried in order (use a private, rate-limit-free endpoint in production). */
   rpcUrl: str('VITE_RPC_URL'),
   explorerUrl: str('VITE_EXPLORER_URL'),
   /** Base URL of the relayer / indexer server. Empty string = same origin (`/api/...`, proxied in dev). */
@@ -27,6 +27,7 @@ export const env = {
     stealth: str('VITE_STEALTH_ADDRESS'),
     poolFactory: str('VITE_POOL_FACTORY_ADDRESS'),
     swapRouter: str('VITE_SWAP_ROUTER_ADDRESS'),
+    aggregatorRouter: str('VITE_AGGREGATOR_ROUTER_ADDRESS'),
     hypePool: str('VITE_HYPE_POOL_ADDRESS'),
     usdcPool: str('VITE_USDC_POOL_ADDRESS'),
     usdc: str('VITE_USDC_ADDRESS'),

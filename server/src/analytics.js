@@ -24,6 +24,7 @@ const EVENTS = parseAbi([
   'event Withdrawal(address indexed recipient, uint256 amount, uint256 protocolFee, address relayer, uint256 relayerFee)',
   'event NewNullifier(uint256 nullifier)',
   'event PrivateSwap(address indexed poolIn, address indexed poolOut, uint256 amountIn, uint256 amountOut, uint256 deposited)',
+  'event PrivateSwap(address indexed poolIn, address indexed poolOut, address indexed target, uint256 amountIn, uint256 amountOut, uint256 deposited)',
   'event Announcement(uint256 indexed schemeId, address indexed stealthAddress, address indexed caller, bytes ephemeralPubKey, bytes metadata)',
   'event KeyRegistered(address indexed registrant, uint256 indexed schemeId, bytes key)',
   'event Forwarded(address indexed treasury, uint256 amount)',

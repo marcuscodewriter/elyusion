@@ -251,7 +251,7 @@ function Stat({ label, value, sub, hint, loading }: { label: string; value: stri
       {loading ? (
         <Skeleton h="22px" w="60%" startColor="rgba(140,170,230,0.05)" endColor="rgba(140,170,230,0.12)" />
       ) : (
-        <Text fontFamily={fonts.display} fontSize="xl" color={palette.text} lineHeight={1.2}>
+        <Text fontFamily={fonts.numeric} fontWeight={500} fontSize="xl" color={palette.text} lineHeight={1.2} sx={{ fontVariantNumeric: 'tabular-nums' }}>
           {value}
         </Text>
       )}

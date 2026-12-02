@@ -17,13 +17,15 @@ const num = (k, d) => (Number.isFinite(Number(env(k))) && env(k) !== '' ? Number
 const bool = (k, d = false) => (env(k) ? ['1', 'true', 'yes'].includes(env(k).toLowerCase()) : d);
 
 const chainId = num('CHAIN_ID', num('VITE_CHAIN_ID', 99901));
-const DEFAULT_RPC = { 99901: 'https://rpc.elysium.kinetiq.xyz', 99801: 'https://testnet-rpc.elysium.kinetiq.xyz', 31337: 'http://127.0.0.1:8545' };
-const rpcUrl = env('RPC_URL', chainId === 99901 ? env('ELYSIUM_RPC_URL', DEFAULT_RPC[chainId]) : chainId === 99801 ? env('ELYSIUM_TESTNET_RPC_URL', DEFAULT_RPC[chainId]) : DEFAULT_RPC[chainId] ?? '');
+const DEFAULT_RPC = { 99901: 'https://rpc.elysium.kinetiq.xyz', 31337: 'http://127.0.0.1:8545' };
+const rpcUrl = env('RPC_URL', chainId === 99901 ? env('ELYSIUM_RPC_URL', DEFAULT_RPC[chainId]) : DEFAULT_RPC[chainId] ?? '');
 if (!rpcUrl) throw new Error('RPC_URL is required for this CHAIN_ID');
+// Extra endpoints tried in order when the main one is rate limited or down (comma separated).
+const rpcFallbacks = env('RPC_FALLBACK_URLS').split(',').map((s) => s.trim()).filter(Boolean);
 
 export const chain = defineChain({
   id: chainId,
-  name: chainId === 99901 ? 'Elysium' : chainId === 99801 ? 'Elysium Testnet' : `Chain ${chainId}`,
+  name: chainId === 99901 ? 'Elysium' : `Chain ${chainId}`,
   nativeCurrency: { name: 'HYPE', symbol: 'HYPE', decimals: 18 },
   rpcUrls: { default: { http: [rpcUrl] } },
 });
@@ -43,8 +45,8 @@ const addrList = (k) => env(k).split(',').map((s) => s.trim()).filter((a) => isA
 const ELYSIUM_INFRA = chainId === 99901
   ? { whype: '0xbA876237B0F021A6c6D852d6c26E107997cC5E81', v2Router: '0xE783DE89a7F0408687f051e3E6D0BEb62719EbAd', v2Factory: '0xBbBcC62853a5fA27b93d6Bab3E6F7ce841E25Df2', usdc: '0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65' }
   : {};
-const DEFAULT_EXPLORER = { 99901: 'https://elysium.kinetiq.xyz', 99801: 'https://testnet.elysium.kinetiq.xyz' };
-const explorerUrl = env(chainId === 99801 ? 'ELYSIUM_TESTNET_EXPLORER_URL' : 'ELYSIUM_EXPLORER_URL', env('VITE_EXPLORER_URL', DEFAULT_EXPLORER[chainId] ?? '')).replace(/\/$/, '');
+const DEFAULT_EXPLORER = { 99901: 'https://elysium.kinetiq.xyz' };
+const explorerUrl = env('ELYSIUM_EXPLORER_URL', env('VITE_EXPLORER_URL', DEFAULT_EXPLORER[chainId] ?? '')).replace(/\/$/, '');
 
 const poolFactory = addr(env('POOL_FACTORY_ADDRESS'), env('VITE_POOL_FACTORY_ADDRESS'), deployment.contracts?.ElyusionPoolFactory);
 
@@ -73,6 +75,7 @@ export const config = {
   chain,
   chainId,
   rpcUrl,
+  rpcFallbacks,
   contracts: {
     poolFactory,
     usdc: addr(env('USDC_ADDRESS'), env('VITE_USDC_ADDRESS'), deployment.infra?.usdc, ELYSIUM_INFRA.usdc),
@@ -80,7 +83,7 @@ export const config = {
     v2Router: addr(env('UNISWAP_V2_ROUTER'), env('VITE_UNISWAP_V2_ROUTER'), deployment.infra?.v2Router, ELYSIUM_INFRA.v2Router),
     v2Factory: addr(env('UNISWAP_V2_FACTORY'), env('VITE_UNISWAP_V2_FACTORY'), deployment.infra?.v2Factory, ELYSIUM_INFRA.v2Factory),
     stealth: addr(env('STEALTH_ADDRESS'), env('VITE_STEALTH_ADDRESS'), deployment.contracts?.ElyusionStealth),
-    swapRouter: addr(env('SWAP_ROUTER_ADDRESS'), env('VITE_SWAP_ROUTER_ADDRESS'), deployment.contracts?.ElyusionPrivateSwapRouter),
+    swapRouter: addr(env('SWAP_ROUTER_ADDRESS'), env('VITE_SWAP_ROUTER_ADDRESS'), deployment.contracts?.ElyusionAggregatorSwapRouter, deployment.contracts?.ElyusionPrivateSwapRouter),
     feeSettler: addr(env('FEE_SETTLER_ADDRESS'), deployment.contracts?.ElyusionFeeSettler),
     // Pools known at boot. Pools opened later through the factory are discovered by the indexer.
     pools,
@@ -123,10 +126,20 @@ export const config = {
     dailyCapHype: env('STEALTH_SPONSOR_DAILY_CAP_HYPE', '0.5'),
     perAddressPerDay: num('STEALTH_SPONSOR_PER_ADDRESS', 3),
   },
+  // Private-swap routes from the KyberSwap aggregator (covers every DEX on Elysium).
+  swap: {
+    enabled: bool('SWAP_ROUTING_ENABLED', chainId === 99901),
+    apiUrl: env('KYBER_API_URL', 'https://aggregator-api.kyberswap.com').replace(/\/$/, ''),
+    chain: env('KYBER_CHAIN', 'elysium'),
+    clientId: env('KYBER_CLIENT_ID', 'elyusion'),
+    apiKey: env('KYBER_API_KEY'),
+    kyberRouter: addr(env('KYBER_ROUTER_ADDRESS'), chainId === 99901 ? '0x6131B5fae19EA4f9D964eAc0408E4408b66337b5' : ''),
+  },
   // Swap every non-HYPE fee to HYPE right after it is earned (relayer fees and treasury fees).
   settle: {
     enabled: bool('AUTO_SETTLE', true),
     slippageBps: num('SETTLE_SLIPPAGE_BPS', 300),
+    maxLossBps: num('SETTLE_MAX_LOSS_BPS', 500),
   },
   relayer: {
     enabled: bool('RELAYER_ENABLED', !!relayerKey) && !!relayerKey,

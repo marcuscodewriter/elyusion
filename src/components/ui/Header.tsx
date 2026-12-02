@@ -110,9 +110,9 @@ const Header: React.FC<{ showWalletButton?: boolean }> = ({ showWalletButton = t
             <Text fontFamily={fonts.display} fontWeight={500} fontSize="2xl" letterSpacing="0.22em" color={palette.text} display={{ base: 'none', sm: 'block' }}>
               ELYUSION
             </Text>
-            {activeChain.testnet && (
+            {activeChain.id === 31337 && (
               <Text fontFamily={fonts.mono} fontSize="10px" letterSpacing="0.15em" textTransform="uppercase" px={2} py={0.5} borderRadius="full" border="1px solid rgba(230,180,92,0.35)" color={palette.warning}>
-                {activeChain.id === 31337 ? 'local' : 'testnet'}
+                local
               </Text>
             )}
           </HStack>

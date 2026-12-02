@@ -1,7 +1,6 @@
 /* eslint-disable no-console */
 // Deploys the whole Elyusion suite to the selected network and records the addresses.
 //
-//   npm run deploy:testnet      (Elysium testnet, chain 99801)
 //   npm run deploy:mainnet      (Elysium mainnet, chain 99901)
 //   npm run deploy:local        (in-process Hardhat network with a mock DEX, useful as a dry run)
 //
