@@ -39,7 +39,7 @@ export default function BridgeTxPage() {
 
   return (
     <PageShell maxW="container.md">
-      <PageHeading mark="§ II" eyebrow="The passage" title="Bridge details" subtitle="Every step of a crossing, recorded. This page refreshes on its own until the bridge settles." />
+      <PageHeading mark="§ II" eyebrow="The passage" title="Bridge details" subtitle="Every step of a crossing, updated on its own until it settles." />
 
       <Box mb={5}>
         <Button as={RouterLink} to="/bridge" size="sm" variant="ghost" leftIcon={<FaArrowLeft size={10} />} color={palette.muted}>

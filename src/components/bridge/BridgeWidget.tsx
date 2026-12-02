@@ -21,10 +21,10 @@ import {
 import { useConnectModal } from '@rainbow-me/rainbowkit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FaArrowDown, FaChevronDown, FaCog, FaQrcode, FaRegClock, FaWallet } from 'react-icons/fa';
-import { formatUnits, isAddress, type EIP1193Provider } from 'viem';
+import { formatUnits, type EIP1193Provider } from 'viem';
 import { useAccount } from 'wagmi';
 import { activeChain } from '../../config/chains';
-import { executeQuote, fetchQuote, isNative, loadDepositOrder, saveDepositOrder, switchWalletChain, tokenKey, type BridgeChain, type BridgeCurrency, type DepositOrder, type Progress, type Quote } from '../../lib/bridge';
+import { addressLabel, executeQuote, fetchQuote, isNative, isValidAddressFor, takesEvmAddress, loadDepositOrder, saveDepositOrder, switchWalletChain, tokenKey, type BridgeChain, type BridgeCurrency, type DepositOrder, type Progress, type Quote } from '../../lib/bridge';
 import { fmtNumber, parseAmount, shortAddress } from '../../lib/format';
 import { fonts, palette } from '../../theme';
 import AmountInput from '../ui/AmountInput';
@@ -77,7 +77,7 @@ export default function BridgeWidget() {
   const [progress, setProgress] = useState<Progress>();
   const [executing, setExecuting] = useState(false);
   const [preferDeposit, setPreferDeposit] = useState(false);
-  const depositMode = !isConnected || preferDeposit;
+  const [refundAddress, setRefundAddress] = useState('');
   const [order, setOrder] = useState<DepositOrder | undefined>(loadDepositOrder);
   const [creating, setCreating] = useState(false);
   const [orderError, setOrderError] = useState<string>();
@@ -86,6 +86,14 @@ export default function BridgeWidget() {
   const chainById = (id?: number) => chains.find((c) => c.id === id);
   const fromChain = chainById(from?.chainId);
   const toChain = chainById(to?.chainId);
+  // Wallets from other chain families don't connect here, so those sends always go through a deposit address.
+  const originNative = !!fromChain && fromChain.vmType !== 'evm';
+  const depositMode = !isConnected || preferDeposit || originNative;
+  const destTakesWallet = takesEvmAddress(toChain);
+
+  // Addresses from one chain family are never valid on another.
+  useEffect(() => setCustomRecipient(''), [toChain?.vmType]);
+  useEffect(() => setRefundAddress(''), [fromChain?.vmType]);
 
   // Defaults: wallet's current chain (or Base) into Elysium HYPE.
   useEffect(() => {
@@ -100,8 +108,11 @@ export default function BridgeWidget() {
   useEffect(() => () => void (cancelRef.current.cancelled = true), []);
 
   const typedRecipient = customRecipient.trim();
-  const recipient = depositMode ? typedRecipient || address : recipientEdit.isOpen && typedRecipient ? typedRecipient : address;
-  const recipientInvalid = (depositMode || recipientEdit.isOpen) && typedRecipient !== '' && !isAddress(typedRecipient);
+  const ownWallet = destTakesWallet ? address : undefined;
+  const recipient = depositMode || !destTakesWallet ? typedRecipient || ownWallet : recipientEdit.isOpen && typedRecipient ? typedRecipient : ownWallet;
+  const recipientInvalid = (depositMode || recipientEdit.isOpen || !destTakesWallet) && typedRecipient !== '' && !isValidAddressFor(toChain, typedRecipient);
+  const typedRefund = refundAddress.trim();
+  const refundInvalid = originNative && typedRefund !== '' && !isValidAddressFor(fromChain, typedRefund);
 
   const fromBal = useBalances(fromChain, address, from ? [from.token] : []);
   // Destination balances are only shown for the connected wallet, never for a typed-in address.
@@ -115,10 +126,11 @@ export default function BridgeWidget() {
   const samePair = !!from && !!to && from.chainId === to.chainId && from.token.address.toLowerCase() === to.token.address.toLowerCase();
 
   const request = useMemo(() => {
-    if (!from || !to || !debouncedUnits || debouncedUnits <= 0n || samePair || recipientInvalid) return undefined;
+    if (!from || !to || !debouncedUnits || debouncedUnits <= 0n || samePair || recipientInvalid || refundInvalid) return undefined;
     return {
       user: depositMode ? PREVIEW_USER : (address ?? PREVIEW_USER),
-      recipient: recipient && isAddress(recipient) ? recipient : undefined,
+      recipient: recipient && isValidAddressFor(toChain, recipient) ? recipient : undefined,
+      refundTo: originNative && typedRefund ? typedRefund : undefined,
       originChainId: from.chainId,
       destinationChainId: to.chainId,
       originCurrency: from.token.address,
@@ -126,7 +138,7 @@ export default function BridgeWidget() {
       amount: debouncedUnits.toString(),
       slippageTolerance: slippage || undefined,
     };
-  }, [from, to, debouncedUnits, samePair, recipientInvalid, address, recipient, slippage, depositMode]);
+  }, [from, to, debouncedUnits, samePair, recipientInvalid, refundInvalid, address, recipient, slippage, depositMode, toChain, originNative, typedRefund]);
 
   const quoteQuery = useQuery({
     queryKey: ['bridge', 'quote', request],
@@ -172,6 +184,7 @@ export default function BridgeWidget() {
     try {
       const fresh = await quoteQuery.refetch();
       if (!fresh.data) throw new Error(fresh.error?.message ?? 'Could not refresh the quote');
+      if (!fresh.data.steps.length) throw new Error(`Enter your ${addressLabel(toChain)} first`);
       const provider = (await connector.getProvider()) as EIP1193Provider;
       await executeQuote({ quote: fresh.data, provider, account: address, chains, onProgress: setProgress, signal: cancelRef.current });
     } catch (e) {
@@ -184,13 +197,14 @@ export default function BridgeWidget() {
   };
 
   const createOrder = async () => {
-    if (!from || !to || !amountUnits || !recipient) return;
+    if (!from || !to || !amountUnits || !recipient || (originNative && !typedRefund)) return;
     setCreating(true);
     setOrderError(undefined);
     try {
       const q = await fetchQuote({
         user: PREVIEW_USER,
         recipient,
+        refundTo: originNative ? typedRefund : undefined,
         originChainId: from.chainId,
         destinationChainId: to.chainId,
         originCurrency: from.token.address,
@@ -200,7 +214,7 @@ export default function BridgeWidget() {
         useDepositAddress: true,
       });
       const step = q.steps.find((st) => st.depositAddress);
-      if (!step?.depositAddress) throw new Error('This pair can only be sent from a connected wallet. Try another token, or connect a wallet.');
+      if (!step?.depositAddress) throw new Error(originNative ? `This token can't be sent from ${fromChain?.name} with a deposit address. Try its native coin or USDC.` : 'This pair can only be sent from a connected wallet. Try another token, or connect a wallet.');
       const next: DepositOrder = {
         depositAddress: step.depositAddress,
         requestId: step.requestId,
@@ -241,11 +255,14 @@ export default function BridgeWidget() {
 
   let cta = { label: 'Bridge', disabled: false };
   if (!from || !to) cta = { label: 'Loading networks…', disabled: true };
+  else if (fromChain && !fromChain.canSend) cta = { label: `${fromChain.name} can only receive`, disabled: true };
   else if (samePair) cta = { label: 'Pick a different token', disabled: true };
   else if (!amountUnits || amountUnits <= 0n) cta = { label: 'Enter an amount', disabled: true };
   else if (insufficient) cta = { label: `Not enough ${from.token.symbol}`, disabled: true };
-  else if (recipientInvalid) cta = { label: 'Recipient address is invalid', disabled: true };
-  else if (depositMode && !recipient) cta = { label: 'Enter the recipient address', disabled: true };
+  else if (recipientInvalid) cta = { label: `That isn't a valid ${addressLabel(toChain)}`, disabled: true };
+  else if (refundInvalid) cta = { label: `That isn't a valid ${addressLabel(fromChain)}`, disabled: true };
+  else if (!recipient) cta = { label: `Enter the ${addressLabel(toChain)} to receive`, disabled: true };
+  else if (originNative && !typedRefund) cta = { label: `Enter your ${addressLabel(fromChain)} for refunds`, disabled: true };
   else if (quoting) cta = { label: 'Finding the best route…', disabled: true };
   else if (quoteQuery.error && !quote) cta = { label: 'No route available', disabled: true };
   else if (!quote) cta = { label: 'Finding the best route…', disabled: true };
@@ -305,6 +322,8 @@ export default function BridgeWidget() {
           <ModeButton
             active={!depositMode}
             icon={<FaWallet size={11} />}
+            disabled={originNative}
+            hint={originNative ? `Sending from ${fromChain?.name} works through a deposit address` : undefined}
             onClick={() => {
               setPreferDeposit(false);
               setCustomRecipient('');
@@ -402,21 +421,47 @@ export default function BridgeWidget() {
           </SideBox>
 
           {/* recipient */}
-          {depositMode ? (
-            <Box mt={3} px={1}>
-              <Text fontSize="xs" color={palette.muted} mb={1.5}>
-                Deliver to
-              </Text>
-              <Input
-                size="sm"
-                fontFamily={fonts.mono}
-                placeholder={address ? `${shortAddress(address)} (your wallet) or another 0x… address` : `0x… recipient on ${toChain?.name ?? 'the destination chain'}`}
-                value={customRecipient}
-                onChange={(e) => setCustomRecipient(e.target.value)}
-                isInvalid={recipientInvalid}
-                aria-label="Recipient address"
-              />
-            </Box>
+          {depositMode || !destTakesWallet ? (
+            <VStack mt={3} px={1} spacing={3} align="stretch">
+              <Box>
+                <Text fontSize="xs" color={palette.muted} mb={1.5}>
+                  Deliver to
+                </Text>
+                <Input
+                  size="sm"
+                  fontFamily={fonts.mono}
+                  placeholder={ownWallet ? `${shortAddress(ownWallet)} (your wallet) or another ${addressLabel(toChain)}` : `Your ${addressLabel(toChain)}`}
+                  value={customRecipient}
+                  onChange={(e) => setCustomRecipient(e.target.value)}
+                  isInvalid={recipientInvalid}
+                  aria-label="Recipient address"
+                />
+                {toChain?.vmType === 'lvm' && (
+                  <Text mt={1} fontSize="xs" color={palette.faint}>
+                    Your account number is shown in your {toChain.name} account settings.
+                  </Text>
+                )}
+              </Box>
+              {originNative && (
+                <Box>
+                  <Text fontSize="xs" color={palette.muted} mb={1.5}>
+                    Refund to
+                  </Text>
+                  <Input
+                    size="sm"
+                    fontFamily={fonts.mono}
+                    placeholder={`Your ${addressLabel(fromChain)}`}
+                    value={refundAddress}
+                    onChange={(e) => setRefundAddress(e.target.value)}
+                    isInvalid={refundInvalid}
+                    aria-label="Refund address"
+                  />
+                  <Text mt={1} fontSize="xs" color={palette.faint}>
+                    If the transfer can't complete, your {from?.token.symbol} is returned here.
+                  </Text>
+                </Box>
+              )}
+            </VStack>
           ) : (
             <Box mt={3} px={1}>
               <Flex justify="space-between" align="center" fontSize="xs" color={palette.muted}>
@@ -444,7 +489,7 @@ export default function BridgeWidget() {
                   mt={2}
                   size="sm"
                   fontFamily={fonts.mono}
-                  placeholder="0x… recipient on the destination chain"
+                  placeholder={`Recipient ${addressLabel(toChain)}`}
                   value={customRecipient}
                   onChange={(e) => setCustomRecipient(e.target.value)}
                   isInvalid={recipientInvalid}
@@ -463,7 +508,7 @@ export default function BridgeWidget() {
                 <HStack spacing={3} color={palette.muted} flexShrink={0}>
                   <HStack spacing={1}>
                     <FaRegClock size={10} />
-                    <Text>{eta(quote.details.timeEstimate)}</Text>
+                    <Text>{fromChain?.vmType === 'bvm' ? '~10–30 min' : eta(quote.details.timeEstimate)}</Text>
                   </HStack>
                   <Text>{usd(totalFeeUsd) || '$0.00'} fees</Text>
                   <Box transform={details.isOpen ? 'rotate(180deg)' : 'none'} transition="transform .2s">
@@ -507,7 +552,7 @@ export default function BridgeWidget() {
           </Button>
           {depositMode && (
             <Text mt={3} fontSize="xs" color={palette.faint} textAlign="center">
-              No wallet connection needed. Send from any wallet or exchange.
+              No wallet connection needed. Send from any {originNative ? `${fromChain?.name} ` : ''}wallet or exchange.
             </Text>
           )}
         </>
@@ -519,7 +564,7 @@ export default function BridgeWidget() {
             isOpen={fromModal.isOpen}
             onClose={fromModal.onClose}
             title="Send from"
-            chains={chains}
+            chains={chains.filter((c) => c.canSend)}
             chainId={from?.chainId}
             selected={from && { chainId: from.chainId, address: from.token.address }}
             owner={address}
@@ -541,9 +586,11 @@ export default function BridgeWidget() {
   );
 }
 
-function ModeButton({ active, icon, onClick, children }: { active: boolean; icon: React.ReactElement; onClick: () => void; children: React.ReactNode }) {
+function ModeButton({ active, icon, onClick, disabled, hint, children }: { active: boolean; icon: React.ReactElement; onClick: () => void; disabled?: boolean; hint?: string; children: React.ReactNode }) {
   return (
+    <Tooltip label={hint} isDisabled={!hint} hasArrow>
     <Button
+      isDisabled={disabled}
       flex={1}
       size="sm"
       h="34px"
@@ -567,6 +614,7 @@ function ModeButton({ active, icon, onClick, children }: { active: boolean; icon
       {icon}
       {children}
     </Button>
+    </Tooltip>
   );
 }
 

@@ -123,7 +123,7 @@ export default function AnalyticsPage() {
           </Reveal>
 
           <Reveal>
-            <Section mark="✦" title="Bridge" note="Transfers made through this site, between any chains.">
+            <Section mark="✦" title="Bridge" note="Transfers between any chains.">
               <SimpleGrid columns={{ base: 2, md: 4 }} spacing={3}>
                 <Stat label="Volume, all time" value={usd(data?.bridge.volumeUsd)} loading={isLoading} />
                 <Stat label="Volume, last 24h" value={usd(data?.bridge.volume24hUsd)} loading={isLoading} />

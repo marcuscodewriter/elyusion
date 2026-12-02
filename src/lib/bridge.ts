@@ -1,4 +1,4 @@
-import { createPublicClient, createWalletClient, custom, defineChain, erc20Abi, http, type Address, type Chain, type EIP1193Provider, type Hex, type PublicClient } from 'viem';
+import { createPublicClient, isAddress, createWalletClient, custom, defineChain, erc20Abi, http, type Address, type Chain, type EIP1193Provider, type Hex, type PublicClient } from 'viem';
 import { isAxiosError } from 'axios';
 import { api } from './api';
 
@@ -16,6 +16,10 @@ export interface BridgeCurrency {
 export interface BridgeChain {
   id: number;
   name: string;
+  /** Chain family: `evm`, `svm` (Solana), `bvm` (Bitcoin), `hypevm` (Hyperliquid), `lvm` (Lighter), … */
+  vmType: string;
+  /** False for chains that can only receive here. */
+  canSend: boolean;
   iconUrl?: string;
   rpcUrl: string;
   explorerUrl?: string;
@@ -177,6 +181,28 @@ export const tokenKey = (chainId: number, address: string) => `${chainId}:${addr
 export const sameAddr = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 export const isNative = (chain: BridgeChain | undefined, address: string) => !!chain && sameAddr(chain.currency.address, address);
 
+// ---- address formats ---------------------------------------------------------------------------------
+const B58 = '[1-9A-HJ-NP-Za-km-z]';
+const FORMATS: Record<string, (v: string) => boolean> = {
+  evm: (v) => isAddress(v),
+  hypevm: (v) => isAddress(v),
+  svm: (v) => new RegExp(`^${B58}{32,44}$`).test(v),
+  bvm: (v) => /^(bc1|tb1)[02-9ac-hj-np-z]{8,87}$/i.test(v) || new RegExp(`^[13]${B58}{25,34}$`).test(v),
+  tvm: (v) => new RegExp(`^T${B58}{33}$`).test(v),
+  tonvm: (v) => /^(EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}$/.test(v) || /^-?\d:[0-9a-fA-F]{64}$/.test(v),
+  xrpvm: (v) => new RegExp(`^r${B58}{24,34}$`).test(v),
+  lvm: (v) => /^\d{1,15}$/.test(v),
+};
+
+/** Whether `value` is a valid address (or Lighter account number) on `chain`. */
+export const isValidAddressFor = (chain: BridgeChain | undefined, value: string) => !!chain && (FORMATS[chain.vmType] ?? (() => false))(value);
+
+/** Chains whose addresses look like a connected EVM wallet's, so that wallet can receive there directly. */
+export const takesEvmAddress = (chain?: BridgeChain) => !chain || chain.vmType === 'evm' || chain.vmType === 'hypevm';
+
+/** What the user should paste for `chain`, e.g. "Solana address" or "Lighter account number". */
+export const addressLabel = (chain?: BridgeChain) => (chain?.vmType === 'lvm' ? `${chain.name} account number` : `${chain?.name ?? 'destination'} address`);
+
 const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
 const chainCache = new Map<number, Chain>();
 const clientCache = new Map<number, PublicClient>();
@@ -309,7 +335,7 @@ async function pollStatus(requestId: string, onStatus: (s: StatusResponse) => vo
     }
     await sleep(2_500);
   }
-  if (!signal.cancelled) throw new Error('Still on its way. Your funds are safe and will either arrive or be refunded. You can keep following it on this page.');
+  if (!signal.cancelled) throw new Error('Still on its way. Your funds are safe and will either arrive or be refunded. Track it any time with its bridge ID.');
 }
 
 interface ExecuteArgs {

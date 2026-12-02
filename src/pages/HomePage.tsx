@@ -29,7 +29,7 @@ const PASSAGE = [
 const TENETS = [
   { t: 'You hold the keys', b: 'No accounts and no one holding your funds. Your own wallet unlocks your vault, so the same wallet always gets you back in.' },
   { t: 'Private by design', b: 'The work that keeps you private happens on your own device. Your secrets never leave it.' },
-  { t: 'Open to everyone', b: 'Every contract is public and anyone can check it. Any token can be used.' }
+  { t: 'Open to every token', b: 'Any token on Elysium works, and a new one can be added in a single step.' }
 ];
 
 function Hero() {
@@ -201,7 +201,7 @@ export default function HomePage() {
               </Box>
             </Heading>
             <Text mt={6} color={palette.muted} lineHeight="1.8" maxW="460px">
-              A public ledger remembers every balance and every payment forever. Elyusion lets you choose what it learns, and keeps the keys with you.
+              Your balances, your payments and your trades stay yours alone, and the keys stay with you.
             </Text>
           </Reveal>
           <VStack align="stretch" spacing={0}>

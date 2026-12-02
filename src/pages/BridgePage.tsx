@@ -11,8 +11,8 @@ import { Reveal } from '../components/ui/Reveal';
 import { fonts, palette } from '../theme';
 
 const NOTES = [
-  { n: 'Ⅰ', title: 'Any chain, any token', body: 'Ethereum, Base, Arbitrum, Elysium and dozens more. Pick what you have and what you want, and we handle the rest.' },
-  { n: 'Ⅱ', title: 'Seconds, not hours', body: 'Most transfers arrive in under a minute, and you can follow every step right here.' },
+  { n: 'Ⅰ', title: 'Any chain, any token', body: 'Bitcoin, Solana, Ethereum, Base, Hyperliquid, Elysium and dozens more. Pick what you have and what you want, and we handle the rest.' },
+  { n: 'Ⅱ', title: 'Seconds, not hours', body: 'Most transfers arrive in under a minute.' },
   { n: 'Ⅲ', title: 'No wallet? No problem', body: 'Send from any wallet or exchange to a one-time address and the tokens arrive wherever you choose.' },
 ];
 
@@ -36,7 +36,7 @@ export default function BridgePage() {
   };
   return (
     <PageShell maxW="container.lg">
-      <PageHeading mark="§ II" eyebrow="The passage" title="Move between chains" subtitle="Swap any token on one chain for any token on another, all without leaving this page." />
+      <PageHeading mark="§ II" eyebrow="The passage" title="Move between chains" subtitle="Swap any token on one chain for any token on another." />
 
       <Reveal>
         <Box mb={16}>

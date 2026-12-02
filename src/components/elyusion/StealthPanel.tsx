@@ -227,7 +227,7 @@ export default function StealthPanel() {
                 <FormControl>
                   <FormLabel fontSize="sm" color="#8a98b8">Their wallet address</FormLabel>
                   <Input value={recipient} onChange={(e) => setRecipient(e.target.value.trim())} placeholder="0x…" fontFamily="mono" fontSize="sm" />
-                  <Text fontSize="xs" color="#56637f" mt={1}>They need to have turned on private receiving on this page.</Text>
+                  <Text fontSize="xs" color="#56637f" mt={1}>They need to have turned on private receiving.</Text>
                 </FormControl>
               )}
               <Button size="xs" variant="ghost" alignSelf="start" onClick={() => { setUseCode((v) => !v); setRecipient(''); setMetaInput(''); }}>

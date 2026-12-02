@@ -196,7 +196,7 @@ export default function VaultPanel() {
                   Deposit {pool?.symbol}
                 </Button>
                 <Text fontSize="xs" color="#56637f">
-                  Others can see that you made a deposit. Everything you do after that stays private.
+                  Once deposited, everything you do with it stays private.
                 </Text>
               </VStack>
             </TabPanel>

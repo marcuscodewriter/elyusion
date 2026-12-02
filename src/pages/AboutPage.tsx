@@ -6,7 +6,7 @@ import { Reveal } from '../components/ui/Reveal';
 import { fonts, palette } from '../theme';
 
 const CARDS = [
-  { t: 'Why Elyusion', b: 'On a public blockchain anyone can look up a wallet and see every balance and payment it has ever made. Elyusion gives you back the choice of what to share.' },
+  { t: 'Why Elyusion', b: 'Your balances, who you pay and what you trade are your business. Elyusion keeps them that way.' },
   { t: 'You stay in control', b: 'There are no accounts and no company holding your money. Your wallet unlocks your vault, and everything private happens on your own device.' },
   { t: 'Private by design', b: 'Elyusion uses proven cryptography to show the network that a transaction is valid without revealing who made it or how much moved.' },
   { t: 'Made for Elysium', b: 'Every tool runs on the Elysium network, with fast confirmations and low fees paid in HYPE.' },
