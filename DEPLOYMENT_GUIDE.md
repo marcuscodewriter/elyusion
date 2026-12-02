@@ -190,10 +190,10 @@ Sealed variables are still injected into builds and deploys, but no one can read
 ### 6.4 Check it
 
 ```bash
-curl https://your-domain/healthz                      # {"ok":true}
-curl https://your-domain/api/relay/info               # relayer address, enabled: true
-curl https://your-domain/api/bridge/info              # keyed: true
-curl -I https://your-domain/circuits/transaction_final.zkey   # ~12 MB, content-type not text/html
+curl https://elyusion.app/healthz              # {"ok":true}
+curl https://elyusion.app/api/relay/info              # relayer address, enabled: true
+curl https://elyusion.app/api/bridge/info              # keyed: true
+curl -I https://elyusion.app/circuits/transaction_final.zkey   # ~12 MB, content-type not text/html
 ```
 
 The deploy logs should show `Elyusion server on ...`, `[indexer] watching 2 pool(s)`, `fees: relayer and treasury fees settle to HYPE` and the relayer balance.

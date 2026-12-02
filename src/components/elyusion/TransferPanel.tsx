@@ -8,8 +8,7 @@ import { useTx } from '../../hooks/useTx';
 import { parseAmount } from '../../lib/format';
 import { parseAddress } from '../../lib/shielded/account';
 import { buildTransfer } from '../../lib/shielded/ops';
-import { ensureSpendable, relayOpts, submit } from '../../lib/shielded/flow';
-import { maxBeforeFee } from '../../lib/shielded/relayer';
+import { ensureSpendable, maxSpend, relayOpts, submit } from '../../lib/shielded/flow';
 import AmountInput from '../ui/AmountInput';
 import Panel from '../ui/Panel';
 import BalanceNote from './BalanceNote';
@@ -33,7 +32,8 @@ export default function TransferPanel() {
   const amountWei = pool ? parseAmount(amount, pool.decimals) : undefined;
   const fee = useRelayerFee(pool, amountWei ?? 0n, useRelayer);
   const validTo = !!parseAddress(to);
-  const tooMuch = !!amountWei && amountWei + fee > bal.total;
+  const maxAmount = pool ? maxSpend(useRelayer ? relayer : null, pool, bal.notes, bal.walletUsable) : 0n;
+  const tooMuch = !!amountWei && amountWei > maxAmount;
 
   const send = () =>
     run('Private transfer', async (step) => {
@@ -65,7 +65,7 @@ export default function TransferPanel() {
         <FormControl>
           <FormLabel fontSize="sm" color="#8a98b8">Amount</FormLabel>
           <Box>
-            <AmountInput value={amount} onChange={setAmount} decimals={pool?.decimals} max={pool ? maxBeforeFee(useRelayer ? relayer : null, pool.pool, bal.total) : undefined} isInvalid={tooMuch} />
+            <AmountInput value={amount} onChange={setAmount} decimals={pool?.decimals} max={pool ? maxAmount : undefined} isInvalid={tooMuch} />
           </Box>
           {pool && <BalanceNote pool={pool} vault={bal.vault} wallet={bal.walletUsable} need={amountWei ? amountWei + fee : 0n} />}
         </FormControl>

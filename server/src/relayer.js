@@ -71,7 +71,8 @@ async function parseRequest(body) {
   for (const k of ['data', 'encryptedOutput1', 'encryptedOutput2']) {
     if (!/^0x([0-9a-fA-F]{2})*$/.test(ext[k])) throw new HttpError(400, `Malformed ${k}`);
   }
-  if (ext.data.length > 2 + 2 * 4096 || ext.encryptedOutput1.length > 2 + 2 * 1024 || ext.encryptedOutput2.length > 2 + 2 * 1024) throw new HttpError(400, 'Payload too large');
+  // `data` carries a private swap's whole aggregator route plus the output deposit proof; multi-hop routes run past 10 KB.
+  if (ext.data.length > 2 + 2 * 48 * 1024 || ext.encryptedOutput1.length > 2 + 2 * 1024 || ext.encryptedOutput2.length > 2 + 2 * 1024) throw new HttpError(400, 'Payload too large');
   return { pool: p, args, ext };
 }
 

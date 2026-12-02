@@ -9,8 +9,7 @@ import { NO_LIMIT, usePoolParams } from '../../hooks/usePoolData';
 import { useTx } from '../../hooks/useTx';
 import { errorMessage, fmtUnits, parseAmount } from '../../lib/format';
 import { buildSwap, quoteSwap, swapMode, type SwapQuote } from '../../lib/shielded/ops';
-import { ensureSpendable, relayOpts, submit } from '../../lib/shielded/flow';
-import { maxBeforeFee } from '../../lib/shielded/relayer';
+import { ensureSpendable, maxSpend, relayOpts, submit } from '../../lib/shielded/flow';
 import { syncPool } from '../../lib/shielded/sync';
 import { fonts, palette } from '../../theme';
 import AmountInput from '../ui/AmountInput';
@@ -50,8 +49,8 @@ export default function SwapPanel() {
   const netIn = amountWei ? amountWei - protocolFee : 0n;
   const slipBps = BigInt(Math.round(Math.max(0, Math.min(50, Number(slippage) || 0)) * 100));
   const minOut = quote ? (quote.amountOut * (10_000n - slipBps)) / 10_000n : 0n;
-  const maxIn = poolIn ? maxBeforeFee(useRelayer ? relayer : null, poolIn.pool, bal.total) : undefined;
-  const tooMuch = !!amountWei && amountWei + fee > bal.total;
+  const maxIn = poolIn ? maxSpend(useRelayer ? relayer : null, poolIn, bal.notes, bal.walletUsable) : undefined;
+  const tooMuch = !!amountWei && maxIn !== undefined && amountWei > maxIn;
 
   // keep the two sides different
   useEffect(() => {

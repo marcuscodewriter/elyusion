@@ -32,8 +32,7 @@ import { useTx } from '../../hooks/useTx';
 import { fmtUnits, parseAmount } from '../../lib/format';
 import { buildShield, buildUnshield, ensureAllowance, submitDirect } from '../../lib/shielded/ops';
 import { syncPool } from '../../lib/shielded/sync';
-import { ensureSpendable, relayOpts, submit, usableWallet } from '../../lib/shielded/flow';
-import { maxBeforeFee } from '../../lib/shielded/relayer';
+import { ensureSpendable, maxSpend, relayOpts, submit, usableWallet } from '../../lib/shielded/flow';
 import AmountInput from '../ui/AmountInput';
 import Panel from '../ui/Panel';
 import PoolPicker from './PoolPicker';
@@ -68,7 +67,10 @@ export default function VaultPanel() {
   const fee = useRelayerFee(pool, unshieldWei ?? 0n, useRelayer);
   const protocolFee = params && unshieldWei ? (unshieldWei * params.protocolFeeBps) / 10_000n : 0n;
 
-  const totals = useMemo(() => pools.map((p) => ({ pool: p, snap: snapshots[p.pool.toLowerCase()] })), [pools, snapshots]);
+  const totals = useMemo(
+    () => pools.map((p) => ({ pool: p, snap: snapshots[p.pool.toLowerCase()] })).filter(({ snap: s }) => !!s && s.balance > 0n),
+    [pools, snapshots],
+  );
 
   const doShield = () =>
     run('Deposit', async (step) => {
@@ -126,6 +128,11 @@ export default function VaultPanel() {
             <Text fontSize="sm">{syncError}</Text>
           </Alert>
         )}
+        {totals.length === 0 && (
+          <Text fontSize="sm" color={palette.muted} py={2}>
+            {!account ? 'Unlock your vault to see your private balances.' : syncing ? 'Loading your balances…' : 'Nothing in your vault yet. Deposit below to get started.'}
+          </Text>
+        )}
         <SimpleGrid columns={{ base: 1, sm: Math.min(3, Math.max(1, totals.length)) }} spacing={4}>
           {totals.map(({ pool: p, snap: s }) => (
             <Stat key={p.pool} bg="rgba(4, 8, 18, 0.5)" border="1px solid" borderColor={palette.border} borderRadius="xl" p={4} transition="border-color .3s" _hover={{ borderColor: palette.borderStrong }}>
@@ -181,7 +188,7 @@ export default function VaultPanel() {
                 </FormControl>
                 <FormControl>
                   <FormLabel fontSize="sm" color="#8a98b8">Amount <Text as="span" color="#56637f">(in your vault: {fmtUnits(snap?.balance ?? 0n, pool?.decimals ?? 18, 6)} {pool?.symbol})</Text></FormLabel>
-                  <AmountInput value={unshieldAmt} onChange={setUnshieldAmt} decimals={pool?.decimals} max={pool && snap ? maxBeforeFee(useRelayer ? relayer : null, pool.pool, snap.balance) : undefined} />
+                  <AmountInput value={unshieldAmt} onChange={setUnshieldAmt} decimals={pool?.decimals} max={pool && snap ? maxSpend(useRelayer ? relayer : null, pool, snap.unspent.map((n) => n.amount)) : undefined} />
                 </FormControl>
                 <FormControl>
                   <FormLabel fontSize="sm" color="#8a98b8">Send to (a brand-new address keeps you most private)</FormLabel>

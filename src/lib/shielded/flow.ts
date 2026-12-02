@@ -2,8 +2,8 @@ import { zeroAddress, type Address, type Hex, type PublicClient, type WalletClie
 import type { PoolConfig } from '../../config/contracts';
 import { fmtUnits } from '../format';
 import type { ShieldedAccount } from './account';
-import { buildConsolidate, buildShield, ensureAllowance, NeedsConsolidation, selectInputs, submitDirect, submitRelayed, type BuiltTx } from './ops';
-import { relayerFee, type RelayerInfo } from './relayer';
+import { buildConsolidate, buildShield, ensureAllowance, InsufficientShieldedBalance, NeedsConsolidation, selectInputs, submitDirect, submitRelayed, type BuiltTx } from './ops';
+import { maxBeforeFee, relayerFee, type RelayerInfo } from './relayer';
 import { syncPool, type PoolSnapshot } from './sync';
 
 /** HYPE kept in the wallet for network fees when the wallet side of a balance is used. */
@@ -47,6 +47,30 @@ function mergesFor(amounts: bigint[], needed: bigint): number {
     if (acc >= needed) return Math.max(0, i - 1);
   }
   return Math.max(0, sorted.length - 2);
+}
+
+/** Pieces left after a wallet top-up, which folds the two largest vault pieces into the deposit. */
+function afterTopUp(notes: bigint[], deposit: bigint): bigint[] {
+  const sorted = [...notes].sort((a, b) => (a < b ? 1 : -1));
+  return [deposit + (sorted[0] ?? 0n) + (sorted[1] ?? 0n), ...sorted.slice(2)];
+}
+
+/**
+ * Largest amount that can be sent, with the relayer fee on top, from vault pieces `notes` plus `walletUsable`.
+ * Merges sent through the relayer each cost its minimum fee, so they come out of the maximum too.
+ */
+export function maxSpend(relayer: RelayerInfo | null | undefined, pool: PoolConfig, notes: bigint[], walletUsable = 0n): bigint {
+  const total = notes.reduce((t, n) => t + n, 0n) + walletUsable;
+  if (!relayer || total <= 0n) return total > 0n ? total : 0n;
+  const mergeFee = relayerFee(relayer, pool.pool, 0n);
+  const pieces = walletUsable > 0n ? afterTopUp(notes, walletUsable) : notes;
+  for (let m = 0; m <= Math.max(0, pieces.length - 2); m++) {
+    const budget = total - BigInt(m) * mergeFee;
+    if (budget <= 0n) return 0n;
+    const amount = maxBeforeFee(relayer, pool.pool, budget);
+    if (mergesFor(pieces, amount + relayerFee(relayer, pool.pool, amount)) <= m) return amount;
+  }
+  return 0n;
 }
 
 /** Wallet balance usable for a pool asset (HYPE keeps a little back for network fees). */
@@ -97,6 +121,9 @@ export async function ensureSpendable(ctx: VaultCtx, needed: bigint, walletAvail
       selectInputs(snap.unspent, needed);
       return snap;
     } catch (e) {
+      if (e instanceof InsufficientShieldedBalance && round > 1 && mergeFee > 0n) {
+        throw new Error(`Combining your balance cost ${fmtUnits(BigInt(round - 1) * mergeFee, dec, 6)} ${sym} in delivery fees, so ${fmtUnits(snap.balance, dec, 6)} ${sym} is left in your vault. Press Max again and retry.`);
+      }
       if (!(e instanceof NeedsConsolidation)) throw e;
     }
     ctx.step(`Combining your balance into fewer pieces (step ${round})… (a few seconds)`);

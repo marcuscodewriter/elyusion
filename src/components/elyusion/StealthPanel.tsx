@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, AlertIcon, Badge, Box, Button, FormControl, FormLabel, HStack, Input, Table, Tbody, Td, Text, Th, Thead, Tr, VStack, Tabs, TabList, Tab, TabPanels, TabPanel,
+  Alert, AlertIcon, Badge, Box, Button, FormControl, FormLabel, HStack, Input, Table, Tbody, Td, Text, Th, Thead, Tr, VStack, Tabs, TabList, Tab, TabPanels, TabPanel, useClipboard,
 } from '@chakra-ui/react';
+import { FaCheck, FaCopy } from 'react-icons/fa';
 import { useAccount, usePublicClient, useSignMessage, useWalletClient } from 'wagmi';
 import { getAbiItem, isAddress, zeroAddress, type Address, type Hex, type PublicClient } from 'viem';
 import { contracts } from '../../config/contracts';
@@ -14,8 +15,7 @@ import { fmtUnits, parseAmount } from '../../lib/format';
 import { collectAll, dustLimit, findHoldings, type Holding } from '../../lib/stealthCollect';
 import { checkAnnouncement, deriveStealthKeys, generateStealthAddress, SCHEME_ID, STEALTH_SIGN_MESSAGE, type ScannedPayment } from '../../lib/stealth';
 import { ensureAllowance, buildUnshield } from '../../lib/shielded/ops';
-import { ensureSpendable, grossForNet, relayOpts, submit } from '../../lib/shielded/flow';
-import { maxBeforeFee } from '../../lib/shielded/relayer';
+import { ensureSpendable, grossForNet, maxSpend, relayOpts, submit } from '../../lib/shielded/flow';
 import { fonts, palette } from '../../theme';
 import AmountInput from '../ui/AmountInput';
 import Panel from '../ui/Panel';
@@ -24,6 +24,9 @@ import BalanceNote from './BalanceNote';
 import PoolPicker from './PoolPicker';
 import { useBalances } from './useBalances';
 import type { PoolConfig } from '../../config/contracts';
+
+/** A stealth meta-address: two compressed public keys, 66 bytes. */
+const RECEIVING_CODE = /^0x[0-9a-fA-F]{132}$/;
 
 interface Found extends ScannedPayment {
   announcementTx: Hex;
@@ -46,15 +49,13 @@ export default function StealthPanel() {
   const keys = session.keys;
   const registered = session.registered;
 
-  const [recipient, setRecipient] = useState('');
-  const [metaInput, setMetaInput] = useState('');
+  const [dest, setDest] = useState('');
   const [asset, setAsset] = useState<PoolConfig | undefined>(contracts.pools[0] ?? HYPE);
   const [amount, setAmount] = useState('');
   const [found, setFound] = useState<Found[]>([]);
   const [dust, setDust] = useState(0n);
   const [scanned, setScanned] = useState(false);
   const [sweepTo, setSweepTo] = useState('');
-  const [useCode, setUseCode] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string>();
 
   const stealth = contracts.stealth;
@@ -68,11 +69,12 @@ export default function StealthPanel() {
   const { params: vaultParams } = usePoolParams(vaultPool);
   const bps = vaultParams?.protocolFeeBps ?? 0n;
   // a payment from the vault always goes through the relayer, so the sender's wallet never shows up
-  const vaultGrossMax = vaultPool && relayer && account ? maxBeforeFee(relayer, vaultPool.pool, bal.vault) : 0n;
+  const vaultGrossMax = vaultPool && relayer && account ? maxSpend(relayer, vaultPool, bal.notes) : 0n;
   const vaultNetMax = vaultGrossMax - (vaultGrossMax * bps) / 10_000n;
   const available = vaultNetMax + bal.walletUsable;
   const wei = asset ? parseAmount(amount, asset.decimals) : undefined;
   const tooMuch = !!wei && wei > available;
+  const destKind = !dest ? 'empty' : isAddress(dest) ? 'wallet' : RECEIVING_CODE.test(dest) ? 'code' : 'invalid';
 
   const copyKey = (f: Found) =>
     navigator.clipboard.writeText(f.privateKey).then(() => {
@@ -108,11 +110,11 @@ export default function StealthPanel() {
       if (!stealth || !walletClient || !address || !asset) throw new Error('Connect a wallet');
       if (!wei || wei <= 0n) throw new Error('Enter an amount');
       if (wei > available) throw new Error(`Not enough ${asset.symbol}`);
-      let meta = metaInput.trim() as Hex;
-      if (!meta) {
-        if (!isAddress(recipient)) throw new Error('Enter the recipient\'s wallet address');
+      let meta = dest as Hex;
+      if (destKind !== 'code') {
+        if (destKind !== 'wallet') throw new Error('Enter their wallet address or private receiving code');
         step('Checking the recipient…');
-        meta = (await publicClient.readContract({ address: stealth, abi: stealthAbi, functionName: 'registered', args: [recipient as Address, SCHEME_ID] })) as Hex;
+        meta = (await publicClient.readContract({ address: stealth, abi: stealthAbi, functionName: 'registered', args: [dest as Address, SCHEME_ID] })) as Hex;
         if (!meta || meta === '0x') throw new Error('That wallet has not turned on private receiving yet. Ask them to open the Stealth page once.');
       }
       const p = generateStealthAddress(meta);
@@ -253,7 +255,7 @@ export default function StealthPanel() {
                 <>
                   <Box>
                     <Text fontSize="xs" color="#8a98b8" mb={1}>Your private receiving code (optional, for people who prefer it to your wallet address)</Text>
-                    <Input readOnly value={keys.metaAddress} fontFamily="mono" fontSize="xs" />
+                    <ReceivingCode code={keys.metaAddress} />
                   </Box>
                   {registered ? (
                     <Badge alignSelf="start" colorScheme="green" whiteSpace="normal">On: anyone can now pay your wallet address privately</Badge>
@@ -307,21 +309,17 @@ export default function StealthPanel() {
                 <FormLabel fontSize="sm" color="#8a98b8">Token</FormLabel>
                 <PoolPicker value={asset} onChange={setAsset} source="combined" tokenOnly />
               </FormControl>
-              {useCode ? (
-                <FormControl>
-                  <FormLabel fontSize="sm" color="#8a98b8">Their private receiving code</FormLabel>
-                  <Input value={metaInput} onChange={(e) => setMetaInput(e.target.value.trim())} placeholder="0x…" fontFamily="mono" fontSize="xs" />
-                </FormControl>
-              ) : (
-                <FormControl>
-                  <FormLabel fontSize="sm" color="#8a98b8">Their wallet address</FormLabel>
-                  <Input value={recipient} onChange={(e) => setRecipient(e.target.value.trim())} placeholder="0x…" fontFamily="mono" fontSize="sm" />
-                  <Text fontSize="xs" color="#56637f" mt={1}>They need to have turned on private receiving.</Text>
-                </FormControl>
-              )}
-              <Button size="xs" variant="ghost" alignSelf="start" onClick={() => { setUseCode((v) => !v); setRecipient(''); setMetaInput(''); }}>
-                {useCode ? 'Use a wallet address instead' : 'Have a receiving code instead?'}
-              </Button>
+              <FormControl isInvalid={destKind === 'invalid'}>
+                <FormLabel fontSize="sm" color="#8a98b8">Their wallet address or private receiving code</FormLabel>
+                <Input value={dest} onChange={(e) => setDest(e.target.value.trim())} placeholder="0x…" fontFamily="mono" fontSize={destKind === 'code' ? 'xs' : 'sm'} />
+                <Text fontSize="xs" color={destKind === 'invalid' ? 'red.300' : '#56637f'} mt={1}>
+                  {destKind === 'invalid'
+                    ? 'That is neither a wallet address nor a receiving code.'
+                    : destKind === 'code'
+                      ? 'Receiving code: paid straight to them, no lookup needed.'
+                      : 'A wallet address works once they have turned on private receiving.'}
+                </Text>
+              </FormControl>
               <FormControl>
                 <FormLabel fontSize="sm" color="#8a98b8">Amount</FormLabel>
                 <AmountInput value={amount} onChange={setAmount} decimals={asset?.decimals} max={asset ? available : undefined} isInvalid={tooMuch} />
@@ -348,7 +346,7 @@ export default function StealthPanel() {
                   </Button>
                 )}
               </FormControl>
-              <Button onClick={send} isLoading={pending} loadingText={status} isDisabled={!wei || tooMuch}>
+              <Button onClick={send} isLoading={pending} loadingText={status} isDisabled={!wei || tooMuch || destKind === 'empty' || destKind === 'invalid'}>
                 {tooMuch ? `Not enough ${asset?.symbol}` : 'Send privately'}
               </Button>
               <HStack><Text fontSize="xs" color="#56637f">Your payment lands at a brand-new address that only they can open.</Text></HStack>
@@ -363,4 +361,33 @@ export default function StealthPanel() {
 function holdsText(f: Found): string {
   const parts = [...(f.balance > 0n ? [`${fmtUnits(f.balance, 18, 6)} HYPE`] : []), ...f.tokens.map((t) => `${fmtUnits(t.balance, t.decimals, 6)} ${t.symbol}`)];
   return parts.length ? parts.join(' · ') : 'Collected';
+}
+
+function ReceivingCode({ code }: { code: Hex }) {
+  const { hasCopied, onCopy } = useClipboard(code);
+  return (
+    <Box
+      as="button"
+      type="button"
+      onClick={onCopy}
+      w="100%"
+      textAlign="left"
+      px={3}
+      py={2}
+      borderRadius="md"
+      border="1px solid"
+      borderColor={hasCopied ? palette.success : palette.border}
+      bg="rgba(4, 8, 18, 0.5)"
+      _hover={{ borderColor: palette.borderStrong }}
+      aria-label="Copy your private receiving code"
+    >
+      <HStack justify="space-between" align="start" spacing={3}>
+        <Text fontFamily="mono" fontSize="xs" wordBreak="break-all" color={palette.soft}>{code}</Text>
+        <HStack spacing={1} flexShrink={0} color={hasCopied ? palette.success : palette.muted} fontSize="xs">
+          {hasCopied ? <FaCheck size={10} /> : <FaCopy size={10} />}
+          <Text>{hasCopied ? 'Copied' : 'Copy'}</Text>
+        </HStack>
+      </HStack>
+    </Box>
+  );
 }

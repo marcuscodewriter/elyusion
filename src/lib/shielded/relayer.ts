@@ -53,9 +53,20 @@ export function maxBeforeFee(relayer: RelayerInfo | null | undefined, pool: Addr
   return a;
 }
 
+function relayRefusal(reason: string | undefined): string {
+  if (!reason) return 'The private delivery service is not responding. Try again, or turn off private delivery.';
+  if (/merkle root|already spent/i.test(reason)) return 'Your balance was out of date. Please try again.';
+  if (/insufficient output|return amount|expired/i.test(reason)) return 'The price moved before the swap went through. Get a new quote and try again.';
+  return `The private delivery service refused this: ${reason.replace(/^Transaction would fail: /, '')}`;
+}
+
 /** Hands a finished proof to the relayer, which pays gas and submits it. Returns the transaction hash. */
 export async function submitToRelayer(pool: Address, proof: ProofArgs, extData: ExtData): Promise<Hex> {
   const body = JSON.stringify({ pool, proof, extData }, bigintReplacer);
-  const { data } = await api.post<{ txHash: Hex }>('/relay', body, { headers: { 'Content-Type': 'application/json' }, timeout: 120_000 });
+  const { data } = await api
+    .post<{ txHash: Hex }>('/relay', body, { headers: { 'Content-Type': 'application/json' }, timeout: 120_000 })
+    .catch((e) => {
+      throw new Error(relayRefusal(e?.response?.data?.error));
+    });
   return data.txHash;
 }
