@@ -20,7 +20,7 @@ import RelayerToggle from './RelayerToggle';
 import { useBalances } from './useBalances';
 import { useRelayerFee } from './useRelayerFee';
 
-const SOURCE_NAMES: Record<string, string> = { 'uniswap-v4': 'Uniswap V4', 'uniswap-v3': 'Uniswap V3', 'uniswap-v2': 'Uniswap V2', uniswapv3: 'Uniswap V3', uniswap: 'Uniswap', 'kyberswap-elastic': 'KyberSwap', sushiswap: 'SushiSwap', 'sushiswap-v3': 'SushiSwap V3' };
+const SOURCE_NAMES: Record<string, string> = { 'uniswap-v4': 'Uniswap V4', 'uniswap-v4-fee': 'Uniswap V4', 'uniswap-v3': 'Uniswap V3', 'uniswap-v2': 'Uniswap V2', uniswapv3: 'Uniswap V3', uniswap: 'Uniswap', 'kyberswap-elastic': 'KyberSwap', sushiswap: 'SushiSwap', 'sushiswap-v3': 'SushiSwap V3' };
 const sourceName = (s: string) => SOURCE_NAMES[s] ?? s.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
 export default function SwapPanel() {
