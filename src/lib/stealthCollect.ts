@@ -1,6 +1,6 @@
 import { createWalletClient, encodeFunctionData, erc20Abi, getAbiItem, type Address, type Hex, type PublicClient } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { activeChain, rpcTransport } from '../config/chains';
+import { activeChain, rpcTransport, scanHead } from '../config/chains';
 import { api } from './api';
 
 export interface Holding {
@@ -16,7 +16,7 @@ const lc = (s: string) => s.toLowerCase();
 /** Token transfers into any of `addresses`, scanned in shrinking windows when the RPC refuses a wide range. */
 async function tokensSentTo(client: PublicClient, addresses: Address[], fromBlock: bigint): Promise<Set<string>> {
   const tokens = new Set<string>();
-  const latest = await client.getBlockNumber();
+  const latest = await scanHead(client);
   let start = fromBlock;
   let span = 500_000n;
   while (start <= latest) {

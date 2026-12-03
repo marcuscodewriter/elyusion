@@ -3,7 +3,7 @@ import type { PoolConfig } from '../../config/contracts';
 import { fmtUnits } from '../format';
 import type { ShieldedAccount } from './account';
 import { buildConsolidate, buildShield, ensureAllowance, InsufficientShieldedBalance, NeedsConsolidation, selectInputs, submitDirect, submitRelayed, type BuiltTx } from './ops';
-import { maxBeforeFee, relayerFee, type RelayerInfo } from './relayer';
+import { maxBeforeFee, relayerFee, type PaymentNotice, type RelayerInfo } from './relayer';
 import { syncPool, type PoolSnapshot } from './sync';
 
 /** HYPE kept in the wallet for network fees when the wallet side of a balance is used. */
@@ -18,6 +18,8 @@ export interface VaultCtx {
   walletClient?: WalletClient;
   address?: Address;
   step: (s: string) => void;
+  /** Stealth payment notice, announced by the relayer once the withdrawal lands. */
+  announce?: PaymentNotice;
 }
 
 const viaRelayer = (ctx: VaultCtx) => ctx.useRelayer && !!ctx.relayer;
@@ -31,7 +33,7 @@ export function relayOpts(ctx: VaultCtx, amount: bigint): { relayer?: Address; f
 export async function submit(ctx: VaultCtx, built: BuiltTx): Promise<Hex> {
   if (viaRelayer(ctx)) {
     ctx.step('Sending privately…');
-    return submitRelayed(ctx.client, ctx.pool, built);
+    return submitRelayed(ctx.client, ctx.pool, built, ctx.announce);
   }
   if (!ctx.walletClient || !ctx.address) throw new Error('Connect a wallet');
   ctx.step('Confirm in your wallet…');

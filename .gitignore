@@ -41,3 +41,6 @@ contracts/deployments/localhost.json
 
 # local copy of the Relay OpenAPI spec (reference only, not used at runtime)
 relay-api.json
+
+# bot bundle (built by npm run bot:build)
+server/bot

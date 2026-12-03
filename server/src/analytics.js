@@ -1,6 +1,6 @@
 import { decodeFunctionData, formatUnits, parseAbi, parseUnits, zeroAddress } from 'viem';
 import { config } from './config.js';
-import { publicClient } from './chain.js';
+import { publicClient, safeHead } from './chain.js';
 import { loadJson, saveJson } from './store.js';
 import { discoverPools, knownPools } from './pools.js';
 import { getLogsAdaptive } from './indexer.js';
@@ -154,7 +154,8 @@ async function apply(l, poolByAddr) {
   }
 
   if (config.contracts.stealth && at === lc(config.contracts.stealth)) {
-    if (l.eventName === 'KeyRegistered' && l.args.schemeId === 1n) state.stealth.receivers++;
+    // scheme 1 is the one-time-address key, 0x656c7931 ("ely1") the vault receiving key
+    if (l.eventName === 'KeyRegistered' && (l.args.schemeId === 1n || l.args.schemeId === 0x656c7931n)) state.stealth.receivers++;
     if (l.eventName === 'Announcement' && l.args.schemeId === 1n) {
       state.stealth.payments++;
       const sent = await stealthAmount(l.transactionHash);
@@ -173,7 +174,7 @@ async function apply(l, poolByAddr) {
 }
 
 async function scanChain() {
-  const head = await publicClient.getBlockNumber();
+  const head = await safeHead();
   await discoverPools();
   const pools = knownPools();
   const { swapRouter, stealth, feeSettler } = config.contracts;

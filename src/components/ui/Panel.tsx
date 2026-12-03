@@ -12,11 +12,11 @@ export default function Panel({ spotlight = false, className, onPointerMove, ...
   return (
     <Box
       className={['ely-glass', spotlight ? 'ely-spot' : '', className].filter(Boolean).join(' ')}
-      bg="linear-gradient(180deg, rgba(14, 25, 50, 0.62), rgba(8, 15, 31, 0.55))"
-      backdropFilter="blur(18px) saturate(140%)"
+      bg="radial-gradient(120% 60% at 50% 0%, rgba(91, 140, 255, 0.06), transparent 60%), linear-gradient(180deg, rgba(14, 25, 50, 0.66), rgba(7, 13, 28, 0.6))"
+      backdropFilter="blur(20px) saturate(150%)"
       borderRadius="2xl"
       p={{ base: 5, md: 7 }}
-      boxShadow="0 1px 0 rgba(255,255,255,0.04) inset, 0 30px 80px -40px rgba(0, 0, 0, 0.8)"
+      boxShadow="0 1px 0 rgba(255,255,255,0.06) inset, 0 0 0 1px rgba(3,6,13,0.6), 0 40px 90px -45px rgba(0, 0, 0, 0.9), 0 18px 40px -30px rgba(40, 70, 160, 0.35)"
       onPointerMove={spotlight ? track : onPointerMove}
       {...props}
     />

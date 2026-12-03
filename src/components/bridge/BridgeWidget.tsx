@@ -46,7 +46,7 @@ interface Side {
 }
 
 const nativeOf = (c: BridgeChain): BridgeCurrency => ({ ...c.currency, chainId: c.id, verified: true });
-const usd = (v?: string | number) => {
+const usd = (v?: string | number | null) => {
   const n = Number(v ?? 0);
   if (!Number.isFinite(n) || n <= 0) return '';
   return `$${n < 0.01 ? '<0.01' : n.toLocaleString('en-US', { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
@@ -171,7 +171,7 @@ export default function BridgeWidget() {
     if (!from || fromBalance === undefined || !fromChain) return;
     let v = fromBalance;
     if (isNative(fromChain, from.token.address)) {
-      const gas = quote?.fees.gas?.amount ? BigInt(quote.fees.gas.amount) : 0n;
+      const gas = quote?.originGas?.amount ? BigInt(quote.originGas.amount) : 0n;
       const reserve = gas > 0n ? (gas * 3n) / 2n : fromBalance / 100n;
       v = fromBalance > reserve ? fromBalance - reserve : 0n;
     }
@@ -218,8 +218,8 @@ export default function BridgeWidget() {
       const step = q.steps.find((st) => st.depositAddress);
       if (!step?.depositAddress) throw new Error(originNative ? `This token can't be sent from ${fromChain?.name} with a deposit address. Try its native coin or USDC.` : 'This pair can only be sent from a connected wallet. Try another token, or connect a wallet.');
       const next: DepositOrder = {
-        depositAddress: step.depositAddress,
-        requestId: step.requestId,
+        depositAddress: step.depositAddress.address,
+        requestId: q.requestId,
         fromChainId: from.chainId,
         toChainId: to.chainId,
         fromToken: from.token,
@@ -285,7 +285,12 @@ export default function BridgeWidget() {
   }
 
   const fees = quote?.fees;
-  const totalFeeUsd = ['gas', 'relayer', 'app'].reduce((s, k) => s + Number(fees?.[k as 'gas']?.amountUsd ?? 0), 0);
+  // Fee components report costs as negative USD.
+  const cost = (...ks: ('execution' | 'platform' | 'app')[]) => ks.reduce((s, k) => s - Number(fees?.[k]?.usd ?? 0), 0);
+  const gasFee = quote?.originGas;
+  const bridgeFeeUsd = cost('execution', 'platform');
+  const appFeeUsd = cost('app');
+  const totalFeeUsd = Number(gasFee?.amountUsd ?? 0) + bridgeFeeUsd + appFeeUsd;
   const minOut = out?.minimumAmount && out.currency?.decimals !== undefined ? formatUnits(BigInt(out.minimumAmount), out.currency.decimals) : undefined;
   const impact = Number(quote?.details.totalImpact?.percent ?? 0);
 
@@ -520,9 +525,9 @@ export default function BridgeWidget() {
               </Flex>
               <Collapse in={details.isOpen} animateOpacity>
                 <VStack align="stretch" spacing={2} px={4} pb={4} pt={1} fontSize="xs">
-                  <Detail k="Network fee" v={fees?.gas ? `${usd(fees.gas.amountUsd) || '$0.00'} · ${fmtNumber(fees.gas.amountFormatted ?? 0, 6)} ${fees.gas.currency?.symbol ?? ''}` : '—'} />
-                  <Detail k="Bridge fee" v={usd(fees?.relayer?.amountUsd) || '$0.00'} hint="Covers delivering your tokens on the other side." />
-                  {Number(fees?.app?.amountUsd ?? 0) > 0 && <Detail k="Service fee" v={usd(fees?.app?.amountUsd)} />}
+                  <Detail k="Network fee" v={gasFee ? `${usd(gasFee.amountUsd) || '$0.00'} · ${fmtNumber(gasFee.amountFormatted ?? 0, 6)} ${gasFee.currency?.symbol ?? ''}` : '—'} />
+                  <Detail k="Bridge fee" v={usd(bridgeFeeUsd) || '$0.00'} hint="Covers delivering your tokens on the other side." />
+                  {appFeeUsd > 0 && <Detail k="Service fee" v={usd(appFeeUsd)} />}
                   <Detail k="Price impact" v={`${impact.toFixed(2)}%`} warn={impact < -3} />
                   <Detail k="Price protection" v={quote.details.slippageTolerance?.destination?.percent ? `${quote.details.slippageTolerance.destination.percent}%` : 'Auto'} />
                   {minOut && <Detail k="Minimum received" v={`${fmtNumber(minOut, 6)} ${to?.token.symbol}`} />}

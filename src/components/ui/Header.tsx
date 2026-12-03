@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Box,
   Button,
@@ -28,11 +28,15 @@ const MotionBox = motion(Box);
 
 const navLinks = [
   { name: 'Vault', path: '/vault', mark: 'I' },
-  { name: 'Bridge', path: '/bridge', mark: 'II' },
-  { name: 'Analytics', path: '/analytics', mark: 'III' },
-  { name: 'Codex', path: '/docs', mark: 'IV' },
-  { name: 'About', path: '/about', mark: 'V' },
+  { name: 'Trade', path: '/trade', mark: 'II' },
+  { name: 'Bridge', path: '/bridge', mark: 'III' },
+  { name: 'Analytics', path: '/analytics', mark: 'IV' },
+  { name: 'Codex', path: '/docs', mark: 'V' },
 ];
+
+// Every page mounts its own header, so the active pill remembers where it was and slides from there.
+// Offsets are measured inside the nav, which keeps page scroll out of the animation.
+let lastPill: { x: number; width: number } | null = null;
 
 const externalLinks = [
   { name: 'X', url: env.twitterUrl, icon: FaXTwitter },
@@ -82,9 +86,24 @@ const Header: React.FC<{ showWalletButton?: boolean }> = ({ showWalletButton = t
   }, []);
 
   const isActive = (path: string) => {
-    if (path === '/vault') return ['/vault', '/swap', '/transfer', '/stealth'].some((p) => location.pathname.startsWith(p));
     return location.pathname.startsWith(path);
   };
+
+  const navRef = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState<{ x: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = navRef.current?.querySelector<HTMLElement>('[data-active="true"]');
+      setPill(el && el.offsetWidth ? { x: el.offsetLeft, width: el.offsetWidth } : null);
+    };
+    measure();
+    void document.fonts?.ready.then(measure);
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [location.pathname]);
+  useEffect(() => {
+    if (pill) lastPill = pill;
+  }, [pill]);
 
   return (
     <Box as="header" position="sticky" top={0} zIndex={1000} px={{ base: 3, md: 6 }} pt={3}>
@@ -101,7 +120,7 @@ const Header: React.FC<{ showWalletButton?: boolean }> = ({ showWalletButton = t
         backdropFilter="blur(20px) saturate(150%)"
         border="1px solid"
         borderColor={scrolled ? palette.border : 'transparent'}
-        boxShadow={scrolled ? '0 20px 50px -25px rgba(0,0,0,0.8)' : 'none'}
+        boxShadow={scrolled ? '0 1px 0 rgba(255,255,255,0.05) inset, 0 20px 50px -25px rgba(0,0,0,0.8)' : 'none'}
         transition="all .4s ease"
       >
         <Link as={RouterLink} to="/" _hover={{ textDecoration: 'none' }} flexShrink={0}>
@@ -118,7 +137,23 @@ const Header: React.FC<{ showWalletButton?: boolean }> = ({ showWalletButton = t
           </HStack>
         </Link>
 
-        <HStack as="nav" spacing={1} display={{ base: 'none', lg: 'flex' }} position="relative">
+        <HStack as="nav" ref={navRef} spacing={1} display={{ base: 'none', lg: 'flex' }} position="relative">
+          {pill && (
+            <MotionBox
+              aria-hidden
+              position="absolute"
+              top={0}
+              bottom={0}
+              left={0}
+              borderRadius="full"
+              bg="rgba(91,140,255,0.12)"
+              boxShadow="0 0 0 1px rgba(156,196,255,0.18) inset"
+              pointerEvents="none"
+              initial={lastPill ?? pill}
+              animate={pill}
+              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            />
+          )}
           {navLinks.map((l) => {
             const active = isActive(l.path);
             return (
@@ -126,8 +161,9 @@ const Header: React.FC<{ showWalletButton?: boolean }> = ({ showWalletButton = t
                 key={l.name}
                 as={RouterLink}
                 to={l.path}
+                data-active={active}
                 position="relative"
-                px={4}
+                px={{ lg: 3, xl: 4 }}
                 py={2}
                 borderRadius="full"
                 fontSize="sm"
@@ -135,17 +171,6 @@ const Header: React.FC<{ showWalletButton?: boolean }> = ({ showWalletButton = t
                 color={active ? palette.text : palette.muted}
                 _hover={{ color: palette.text, textDecoration: 'none' }}
               >
-                {active && (
-                  <MotionBox
-                    layoutId="nav-pill"
-                    position="absolute"
-                    inset={0}
-                    borderRadius="full"
-                    bg="rgba(91,140,255,0.12)"
-                    boxShadow="0 0 0 1px rgba(156,196,255,0.18) inset"
-                    transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                  />
-                )}
                 <Box as="span" position="relative">
                   <Box as="span" fontFamily={fonts.mono} fontSize="9px" color={palette.gilt} mr={1.5} verticalAlign="super" opacity={0.8}>
                     {l.mark}
@@ -158,15 +183,20 @@ const Header: React.FC<{ showWalletButton?: boolean }> = ({ showWalletButton = t
         </HStack>
 
         <HStack spacing={2}>
-          <HStack spacing={0} display={{ base: 'none', md: 'flex' }}>
+          <HStack spacing={0} display={{ base: 'none', md: 'flex', lg: 'none', xl: 'flex' }}>
             {externalLinks.map((l) => (
               <IconButton key={l.name} as={Link} href={l.url} isExternal aria-label={l.name} icon={<l.icon />} variant="ghost" size="sm" borderRadius="full" color={palette.muted} />
             ))}
           </HStack>
           {showWalletButton && (
-            <Box display={{ base: 'none', sm: 'block' }}>
-              <WalletButton />
-            </Box>
+            <>
+              <Box display={{ base: 'none', sm: 'block' }}>
+                <WalletButton />
+              </Box>
+              <Box display={{ base: 'block', sm: 'none' }}>
+                <WalletButton compact />
+              </Box>
+            </>
           )}
           <IconButton
             aria-label="Open menu"

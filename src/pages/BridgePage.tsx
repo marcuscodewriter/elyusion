@@ -36,7 +36,7 @@ export default function BridgePage() {
   };
   return (
     <PageShell maxW="container.lg">
-      <PageHeading mark="§ II" eyebrow="The passage" title="Move between chains" subtitle="Swap any token on one chain for any token on another." />
+      <PageHeading mark="§ III" eyebrow="The passage" title="Move between chains" subtitle="Swap any token on one chain for any token on another." />
 
       <Reveal>
         <Box mb={16}>

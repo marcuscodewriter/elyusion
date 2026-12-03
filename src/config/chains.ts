@@ -48,6 +48,16 @@ export function rpcTransport() {
   return urls.length > 1 ? fallback(urls.map(one), { rank: false }) : one(urls[0]!);
 }
 
+// Blocks are ~0.1s apart and endpoints can disagree on the head by a block or two; a free-tier key that refuses
+// eth_getLogs hands the query to the next endpoint, which may not have the newest block yet.
+const HEAD_LAG = 20n;
+
+/** Upper bound for eth_getLogs scans: a block every endpoint has. Later blocks are picked up by the next scan. */
+export async function scanHead(client: { getBlockNumber: () => Promise<bigint> }) {
+  const head = await client.getBlockNumber();
+  return head > HEAD_LAG ? head - HEAD_LAG : 0n;
+}
+
 export const explorerUrl = (activeChain.blockExplorers as { default: { url: string } } | undefined)?.default.url ?? '';
 export const explorerTx = (hash: string) => (explorerUrl ? `${explorerUrl}/tx/${hash}` : '');
 export const explorerAddress = (addr: string) => (explorerUrl ? `${explorerUrl}/address/${addr}` : '');

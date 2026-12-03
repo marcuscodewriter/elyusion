@@ -13,7 +13,7 @@ import { contracts, type PoolConfig } from '../../config/contracts';
 import { parseAddress, type ShieldedAccount } from './account';
 import { Utxo, encryptNote } from './notes';
 import { EXT_DATA_COMPONENTS, PROOF_COMPONENTS, proveTransaction, type ExtData, type ProofArgs } from './prover';
-import { submitToRelayer } from './relayer';
+import { submitToRelayer, type PaymentNotice } from './relayer';
 import { api } from '../api';
 import type { PoolSnapshot } from './sync';
 
@@ -237,12 +237,15 @@ export async function buildSwap(args: {
   slippageBps: bigint;
   deadlineSeconds?: number;
   opts?: RelayOpts;
+  /** receives anything filled above `minOut` (zero sends it to the treasury) */
+  surplusTo?: Address;
 }): Promise<BuiltTx> {
   const { snapIn, snapOut, account, amountIn, minOut, quote } = args;
   const mode = swapMode();
   const router = mode === 'aggregator' ? contracts.aggregatorRouter! : contracts.swapRouter;
   if (!router) throw new Error('Private swaps are not available yet');
   const fee = args.opts?.fee ?? 0n;
+  const surplusTo = args.surplusTo ?? zeroAddress;
   const deadline = BigInt(Math.floor(Date.now() / 1000) + (args.deadlineSeconds ?? 20 * 60));
 
   // 1) deposit proof for the output pool (generated first; its hash is committed inside the input proof)
@@ -273,7 +276,7 @@ export async function buildSwap(args: {
           ],
         },
       ],
-      [{ target: call.to, callData: call.data, surplusTo: zeroAddress, deadline, poolOut: snapOut.pool.pool, proofOut: proofOut.args, extOut }],
+      [{ target: call.to, callData: call.data, surplusTo, deadline, poolOut: snapOut.pool.pool, proofOut: proofOut.args, extOut }],
     );
   } else {
     if (!quote.path) throw new Error(NO_ROUTE);
@@ -284,7 +287,7 @@ export async function buildSwap(args: {
           components: [{ name: 'path', type: 'address[]' }, { name: 'surplusTo', type: 'address' }, { name: 'deadline', type: 'uint256' }, { name: 'poolOut', type: 'address' }, PROOF_PARAM, EXT_PARAM],
         },
       ],
-      [{ path: quote.path, surplusTo: zeroAddress, deadline, poolOut: snapOut.pool.pool, proofOut: proofOut.args, extOut }],
+      [{ path: quote.path, surplusTo, deadline, poolOut: snapOut.pool.pool, proofOut: proofOut.args, extOut }],
     );
   }
   const data = encodeFunctionData({ abi: privateSwapRouterAbi, functionName: 'onShieldedWithdraw', args: [encoded] });
@@ -334,7 +337,7 @@ export async function ensureAllowance(
     abi: erc20Abi,
     functionName: 'approve',
     args: [spender, amount],
-    account: owner,
+    account: walletClient.account ?? owner,
     chain: walletClient.chain,
   });
   await publicClient.waitForTransactionReceipt({ hash });
@@ -362,14 +365,14 @@ export async function submitDirect(
     functionName: 'transact',
     args: [built.args, built.ext],
     value: built.value,
-    account,
+    account: walletClient.account ?? account,
     chain: walletClient.chain,
   });
   return settle(publicClient, hash, built);
 }
 
 /** Sends the transaction through the relayer so that the user's address never touches the pool. */
-export async function submitRelayed(publicClient: PublicClient, pool: PoolConfig, built: BuiltTx): Promise<Hex> {
-  const hash = await submitToRelayer(pool.pool, built.args, built.ext);
+export async function submitRelayed(publicClient: PublicClient, pool: PoolConfig, built: BuiltTx, announce?: PaymentNotice): Promise<Hex> {
+  const hash = await submitToRelayer(pool.pool, built.args, built.ext, announce);
   return settle(publicClient, hash, built);
 }

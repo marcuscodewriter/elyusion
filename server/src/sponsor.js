@@ -1,9 +1,9 @@
-import { encodeFunctionData, erc20Abi, formatEther, isAddress, isHash, isHex, parseEther, parseEventLogs } from 'viem';
+import { encodeFunctionData, erc20Abi, formatEther, getAddress, isAddress, isHash, isHex, parseEther, parseEventLogs } from 'viem';
 import { config } from './config.js';
 import { publicClient } from './chain.js';
 import { poolEventsAbi } from './abi.js';
 import { findPool } from './pools.js';
-import { account, serial, wallet } from './wallet.js';
+import { account, broadcast, broadcastContract, serial } from './wallet.js';
 import { loadJson, saveJson } from './store.js';
 import { HttpError } from './errors.js';
 
@@ -35,7 +35,7 @@ const announcementAbi = [
 
 const FILE = `sponsor-${config.chainId}.json`;
 const ANNOUNCED_FILE = `announced-${config.chainId}.json`;
-const announced = new Set(loadJson(ANNOUNCED_FILE, []));
+const announcedFile = loadJson(ANNOUNCED_FILE, {});
 const lc = (s) => String(s).toLowerCase();
 const today = () => new Date().toISOString().slice(0, 10);
 let ledger = loadJson(FILE, { day: today(), spent: '0', perAddress: {} });
@@ -97,7 +97,7 @@ export async function sponsorCollect(body = {}) {
     if (topUp > parseEther(config.sponsor.maxPerRequestHype)) throw new HttpError(400, 'The network is too busy to cover this right now. Please try again later.');
     if (BigInt(ledger.spent) + topUp > parseEther(config.sponsor.dailyCapHype)) throw new HttpError(503, 'Gas help is used up for today. Please try again tomorrow.');
     if ((ledger.perAddress[key] ?? 0) >= config.sponsor.perAddressPerDay) throw new HttpError(429, 'This payment already had gas help today. Please try again tomorrow.');
-    const hash = await wallet.sendTransaction({ to: stealthAddress, value: topUp });
+    const hash = await broadcast({ to: stealthAddress, value: topUp });
     ledger.spent = (BigInt(ledger.spent) + topUp).toString();
     ledger.perAddress[key] = (ledger.perAddress[key] ?? 0) + 1;
     saveJson(FILE, ledger);
@@ -110,37 +110,132 @@ export async function sponsorCollect(body = {}) {
   return { sponsored: true, txHash: hash, amount: topUp.toString(), gasPrice: gasPrice.toString(), from: account.address };
 }
 
+// ---- announcing vault payments ----------------------------------------------------------------------
+// A stealth payment paid out of the vault is a relayed withdrawal to the one-time address; the relayer then
+// announces it so the sender's wallet never appears on-chain. Until that announcement lands the recipient cannot
+// find the payment, so it is queued on disk the moment the withdrawal is sent and retried until it confirms.
+
+/** Validated announcement payload, or an HttpError. */
+export function parseAnnouncement(a, recipient) {
+  if (!a || typeof a !== 'object') throw new HttpError(400, 'Invalid payment notice');
+  const { stealthAddress, ephemeralPubKey, metadata } = a;
+  if (!isAddress(String(stealthAddress ?? ''))) throw new HttpError(400, 'Invalid payment address');
+  if (recipient && lc(stealthAddress) !== lc(recipient)) throw new HttpError(400, 'The payment notice does not match the recipient');
+  if (!isHex(ephemeralPubKey) || ephemeralPubKey.length !== 68) throw new HttpError(400, 'Invalid payment key');
+  if (!isHex(metadata) || metadata.length > 2 + 128) throw new HttpError(400, 'Invalid payment data');
+  return { stealthAddress: getAddress(lc(stealthAddress)), ephemeralPubKey: lc(ephemeralPubKey), metadata: lc(metadata) };
+}
+
+const PENDING_FILE = `announce-pending-${config.chainId}.json`;
+/** withdrawTx -> { stealthAddress, ephemeralPubKey, metadata, attempts } */
+const pending = loadJson(PENDING_FILE, {});
+/** withdrawTx -> { ephemeralPubKey, hash } of the announcement that landed. Older files stored only the keys. */
+const done = new Map((Array.isArray(announcedFile) ? announcedFile.map((k) => [k, null]) : Object.entries(announcedFile)));
+const inFlight = new Map();
+const persistPending = () => saveJson(PENDING_FILE, pending);
+const persistDone = () => saveJson(ANNOUNCED_FILE, Object.fromEntries(done));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function announceOnce(key) {
+  const a = pending[key];
+  const receipt = await publicClient.waitForTransactionReceipt({ hash: key, timeout: 120_000 });
+  if (receipt.status !== 'success') {
+    // The withdrawal reverted, so nothing was paid and there is nothing to announce.
+    delete pending[key];
+    persistPending();
+    return null;
+  }
+  return serial(async () => {
+    if (done.has(key)) return done.get(key)?.hash ?? null;
+    const { request } = await publicClient.simulateContract({
+      account,
+      address: config.contracts.stealth,
+      abi: announcementAbi,
+      functionName: 'announce',
+      args: [1n, getAddress(lc(a.stealthAddress)), a.ephemeralPubKey, a.metadata],
+    });
+    const hash = await broadcastContract(request);
+    const r = await publicClient.waitForTransactionReceipt({ hash, timeout: 120_000 });
+    if (r.status !== 'success') throw new Error(`announcement ${hash} reverted`);
+    done.set(key, { ephemeralPubKey: a.ephemeralPubKey, hash });
+    persistDone();
+    delete pending[key];
+    persistPending();
+    console.log(`[stealth] announced vault payment ${key} (${hash})`);
+    return hash;
+  });
+}
+
+/** Runs (or joins) the announcement for `key`, retrying with backoff until it lands. */
+function processAnnouncement(key) {
+  if (inFlight.has(key)) return inFlight.get(key);
+  const job = (async () => {
+    for (;;) {
+      if (!pending[key]) return done.get(key)?.hash ?? null;
+      try {
+        return await announceOnce(key);
+      } catch (e) {
+        pending[key].attempts = (pending[key].attempts ?? 0) + 1;
+        persistPending();
+        const wait = Math.min(5 * 60_000, 2_000 * 2 ** Math.min(pending[key].attempts, 8));
+        console.warn(`[stealth] announcing ${key} failed (attempt ${pending[key].attempts}): ${(e.shortMessage || e.message).split('\n')[0]}; retrying in ${Math.round(wait / 1000)}s`);
+        await sleep(wait);
+      }
+    }
+  })().finally(() => inFlight.delete(key));
+  inFlight.set(key, job);
+  return job;
+}
+
+/** Called by the relayer right after it sends a withdrawal that pays a stealth address. */
+export function queueAnnouncement(withdrawTx, a) {
+  const key = lc(withdrawTx);
+  if (done.has(key) || pending[key]) return;
+  pending[key] = { ...a, attempts: 0 };
+  persistPending();
+  processAnnouncement(key).catch(() => undefined);
+}
+
+/** Resume announcements that were still pending when the server stopped. */
+export function resumeAnnouncements() {
+  if (!account || !config.contracts.stealth) return;
+  const keys = Object.keys(pending);
+  if (keys.length) console.log(`[stealth] resuming ${keys.length} pending announcement(s)`);
+  for (const key of keys) processAnnouncement(key).catch(() => undefined);
+}
+
 /**
- * Announces a stealth payment that was paid out of the vault (a relayed pool withdrawal to the stealth address),
- * so the sender's wallet never appears on-chain. Only relayed withdrawals to that exact address qualify, once each.
+ * Announces (or confirms the announcement of) a stealth payment paid out of the vault. Payments relayed with their
+ * notice attached are announced by the server on its own; this endpoint lets the sender wait for that, and covers
+ * withdrawals relayed without one. Only relayed withdrawals to that exact address qualify, and only one notice each.
  */
 export async function announceFromVault(body = {}) {
   if (!account || !config.contracts.stealth) throw new HttpError(503, 'Private sending from the vault is unavailable right now');
-  const { withdrawTx, stealthAddress, ephemeralPubKey, metadata } = body;
+  const { withdrawTx } = body;
   if (!isHash(String(withdrawTx ?? ''))) throw new HttpError(400, 'Missing payment reference');
-  if (!isAddress(String(stealthAddress ?? ''))) throw new HttpError(400, 'Invalid payment address');
-  if (!isHex(ephemeralPubKey) || ephemeralPubKey.length !== 68) throw new HttpError(400, 'Invalid payment key');
-  if (!isHex(metadata) || metadata.length > 2 + 128) throw new HttpError(400, 'Invalid payment data');
+  const a = parseAnnouncement(body);
   const key = lc(withdrawTx);
-  if (announced.has(key)) throw new HttpError(409, 'This payment was already announced');
 
-  const receipt = await publicClient.getTransactionReceipt({ hash: withdrawTx }).catch(() => null);
-  if (!receipt || receipt.status !== 'success') throw new HttpError(400, 'That payment has not landed yet');
-  let ok = false;
-  for (const log of receipt.logs) {
-    const [ev] = parseEventLogs({ abi: poolEventsAbi, eventName: 'Withdrawal', logs: [log] });
-    if (!ev || lc(ev.args.recipient) !== lc(stealthAddress) || lc(ev.args.relayer) !== lc(account.address)) continue;
-    if (await findPool(log.address)) ok = true;
+  const prior = done.get(key) ?? (pending[key] ? { ephemeralPubKey: pending[key].ephemeralPubKey } : undefined);
+  if (prior && prior.ephemeralPubKey && prior.ephemeralPubKey !== a.ephemeralPubKey) throw new HttpError(409, 'This payment was already announced');
+  if (done.has(key)) return { txHash: done.get(key)?.hash ?? null };
+
+  if (!pending[key]) {
+    const receipt = await publicClient.getTransactionReceipt({ hash: withdrawTx }).catch(() => null);
+    if (!receipt || receipt.status !== 'success') throw new HttpError(400, 'That payment has not landed yet');
+    let ok = false;
+    for (const log of receipt.logs) {
+      const [ev] = parseEventLogs({ abi: poolEventsAbi, eventName: 'Withdrawal', logs: [log] });
+      if (!ev || lc(ev.args.recipient) !== lc(a.stealthAddress) || lc(ev.args.relayer) !== lc(account.address)) continue;
+      if (await findPool(log.address)) ok = true;
+    }
+    if (!ok) throw new HttpError(400, 'That is not a private payment from the vault');
+    if (!pending[key] && !done.has(key)) {
+      pending[key] = { ...a, attempts: 0 };
+      persistPending();
+    }
   }
-  if (!ok) throw new HttpError(400, 'That is not a private payment from the vault');
-
-  const hash = await serial(async () => {
-    if (announced.has(key)) throw new HttpError(409, 'This payment was already announced');
-    const h = await wallet.writeContract({ address: config.contracts.stealth, abi: announcementAbi, functionName: 'announce', args: [1n, stealthAddress, ephemeralPubKey, metadata] });
-    announced.add(key);
-    saveJson(ANNOUNCED_FILE, [...announced]);
-    return h;
-  });
-  await publicClient.waitForTransactionReceipt({ hash });
+  const hash = await Promise.race([processAnnouncement(key), sleep(45_000).then(() => undefined)]);
+  if (hash === undefined) return { pending: true };
   return { txHash: hash };
 }

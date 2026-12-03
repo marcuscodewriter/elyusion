@@ -61,8 +61,15 @@ function relayRefusal(reason: string | undefined): string {
 }
 
 /** Hands a finished proof to the relayer, which pays gas and submits it. Returns the transaction hash. */
-export async function submitToRelayer(pool: Address, proof: ProofArgs, extData: ExtData): Promise<Hex> {
-  const body = JSON.stringify({ pool, proof, extData }, bigintReplacer);
+/** What the recipient of a stealth payment needs to find it; the relayer announces it once the withdrawal lands. */
+export interface PaymentNotice {
+  stealthAddress: Address;
+  ephemeralPubKey: Hex;
+  metadata: Hex;
+}
+
+export async function submitToRelayer(pool: Address, proof: ProofArgs, extData: ExtData, announce?: PaymentNotice): Promise<Hex> {
+  const body = JSON.stringify({ pool, proof, extData, announce }, bigintReplacer);
   const { data } = await api
     .post<{ txHash: Hex }>('/relay', body, { headers: { 'Content-Type': 'application/json' }, timeout: 120_000 })
     .catch((e) => {

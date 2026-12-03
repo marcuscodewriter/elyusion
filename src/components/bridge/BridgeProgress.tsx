@@ -63,34 +63,32 @@ export default function BridgeProgress({ progress, origin, destination, received
   return (
     <VStack align="stretch" spacing={0}>
       {progress.requestId && <BridgeId id={progress.requestId} />}
-      {progress.steps.map((s, si) =>
-        s.items.map((it, ii) => {
-          const label = s.id === 'approve' ? 'Approve token' : s.id === 'deposit' ? 'Deposit' : s.id === 'authorize' || s.kind === 'signature' ? 'Sign authorization' : s.action;
-          const last = si === progress.steps.length - 1 && ii === s.items.length - 1;
-          return (
-            <Flex key={`${s.id}-${ii}`} gap={4} position="relative" pb={last ? 0 : 5}>
-              {!last && <Box position="absolute" left="13.5px" top="30px" bottom="2px" w="1px" bg={it.state === 'done' ? 'rgba(95, 211, 160, 0.35)' : palette.border} />}
-              <Dot state={it.state} />
-              <Box flex={1} minW={0} pt="3px">
-                <Text fontSize="sm" fontWeight={600} color={palette.text}>
-                  {label}
-                </Text>
-                <Text fontSize="xs" color={palette.muted}>
-                  {it.state === 'waiting' && progress.status ? STATUS_TEXT[progress.status] ?? STATE_TEXT.waiting : it.state === 'idle' ? s.description : STATE_TEXT[it.state]}
-                </Text>
-                {it.txHash && (
-                  <HStack spacing={2} mt={1}>
-                    <Text fontSize="10px" color={palette.faint}>
-                      {chainName(it.chainId)}
-                    </Text>
-                    <CopyValue value={it.txHash} />
-                  </HStack>
-                )}
-              </Box>
-            </Flex>
-          );
-        }),
-      )}
+      {progress.steps.map((s, si) => {
+        const label = s.id === 'approve' ? 'Approve token' : s.id === 'deposit' ? 'Deposit' : s.id === 'authorize' || s.kind === 'signature' ? 'Sign authorization' : s.action;
+        const last = si === progress.steps.length - 1;
+        return (
+          <Flex key={`${s.id}-${si}`} gap={4} position="relative" pb={last ? 0 : 5}>
+            {!last && <Box position="absolute" left="13.5px" top="30px" bottom="2px" w="1px" bg={s.state === 'done' ? 'rgba(95, 211, 160, 0.35)' : palette.border} />}
+            <Dot state={s.state} />
+            <Box flex={1} minW={0} pt="3px">
+              <Text fontSize="sm" fontWeight={600} color={palette.text}>
+                {label}
+              </Text>
+              <Text fontSize="xs" color={palette.muted}>
+                {s.state === 'waiting' && progress.status ? STATUS_TEXT[progress.status] ?? STATE_TEXT.waiting : s.state === 'idle' ? s.description : STATE_TEXT[s.state]}
+              </Text>
+              {s.txHash && (
+                <HStack spacing={2} mt={1}>
+                  <Text fontSize="10px" color={palette.faint}>
+                    {chainName(s.chainId)}
+                  </Text>
+                  <CopyValue value={s.txHash} />
+                </HStack>
+              )}
+            </Box>
+          </Flex>
+        );
+      })}
 
       {progress.fillTxHashes.length > 0 && (
         <HStack mt={5} spacing={2} fontSize="xs" color={palette.muted} flexWrap="wrap">

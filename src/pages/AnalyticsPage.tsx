@@ -78,7 +78,7 @@ export default function AnalyticsPage() {
 
   return (
     <PageShell maxW="container.lg">
-      <PageHeading mark="§ III" eyebrow="Open books" title="Analytics" subtitle="Live totals for Elyusion, refreshed every minute. Only totals are shown, never who did what." />
+      <PageHeading mark="§ IV" eyebrow="Open books" title="Analytics" subtitle="Live totals for Elyusion, refreshed every minute. Only totals are shown, never who did what." />
 
       {isError && !data ? (
         <Panel textAlign="center" py={12}>

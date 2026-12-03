@@ -93,7 +93,7 @@ export const config = {
   indexer: {
     enabled: bool('INDEXER_ENABLED', true),
     pollMs: num('INDEXER_POLL_MS', 4000),
-    blockRange: num('INDEXER_BLOCK_RANGE', 5000),
+    blockRange: num('INDEXER_BLOCK_RANGE', 100_000),
   },
   // Bridge page: proxy to the Relay API. The key never reaches the browser.
   bridge: {

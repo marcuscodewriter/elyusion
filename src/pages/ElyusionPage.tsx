@@ -1,25 +1,32 @@
 import { Box, HStack, Text } from '@chakra-ui/react';
-import { useLocation } from 'react-router-dom';
-import ElyusionTabs from '../components/elyusion/ElyusionTabs';
+import { AnimatePresence, motion } from 'framer-motion';
+import { useAccount } from 'wagmi';
+import ShieldedGate from '../components/elyusion/ShieldedGate';
+import VaultPanel from '../components/elyusion/VaultPanel';
 import PageHeading from '../components/ui/PageHeading';
 import PageShell from '../components/ui/PageShell';
 import { palette } from '../theme';
 
-const HEADINGS: Record<string, { mark: string; eyebrow: string; title: string; subtitle: string }> = {
-  vault: { mark: '§ I', eyebrow: 'The vault', title: 'Hold in silence', subtitle: 'Deposit any token privately, then withdraw it to any address whenever you like. No one can connect the two.' },
-  swap: { mark: '§ II', eyebrow: 'The exchange', title: 'Trade without a trace', subtitle: 'Trade one token in your vault for another. It happens in one private step that cannot be traced back to you.' },
-  transfer: { mark: '§ III', eyebrow: 'The whisper', title: 'Pass it quietly', subtitle: 'Send tokens from your vault to another member. The amount stays hidden and nothing ties you together.' },
-  stealth: { mark: '§ IV', eyebrow: 'The mask', title: 'A new face each time', subtitle: 'Get paid at a brand-new address every time, so your payments can never be added up.' },
-};
+const MotionBox = motion(Box);
 
 export default function ElyusionPage() {
-  const { pathname } = useLocation();
-  const key = Object.keys(HEADINGS).find((k) => pathname.startsWith(`/${k}`)) ?? 'vault';
-  const h = HEADINGS[key]!;
+  const { address } = useAccount();
   return (
-    <PageShell maxW="container.md">
-      <PageHeading key={key} mark={h.mark} eyebrow={h.eyebrow} title={h.title} subtitle={h.subtitle} />
-      <ElyusionTabs />
+    <PageShell maxW="1240px" pt={{ base: 8, md: 14 }}>
+      <PageHeading
+        mark="§ I"
+        eyebrow="The vault"
+        title="Hold in silence"
+        subtitle="Your private and public funds in one place. Hide tokens in your vault, reveal them to any address, and send or receive privately with a normal wallet address."
+      />
+      <AnimatePresence mode="wait">
+        {/* keyed by wallet: switching wallets starts from a clean slate */}
+        <MotionBox key={address ?? ''} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+          <ShieldedGate>
+            <VaultPanel />
+          </ShieldedGate>
+        </MotionBox>
+      </AnimatePresence>
       <HStack mt={10} spacing={3} justify="center" align="flex-start" maxW="560px" mx="auto">
         <Box mt="7px" w="5px" h="5px" borderRadius="full" bg={palette.warning} flexShrink={0} boxShadow={`0 0 8px ${palette.warning}`} />
         <Text fontSize="xs" color={palette.faint} lineHeight="1.7">

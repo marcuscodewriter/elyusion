@@ -9,10 +9,10 @@
   },
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && tsc -p bot && vite build && npm run bot:build",
     "preview": "vite preview --host",
     "lint": "eslint .",
-    "typecheck": "tsc -b --noEmit",
+    "typecheck": "tsc -b --noEmit && tsc -p bot",
     "install:all": "npm install && npm --prefix contracts install && npm --prefix server install",
     "contracts:compile": "npm --prefix contracts run compile",
     "contracts:test": "npm --prefix contracts test",
@@ -20,7 +20,8 @@
     "deploy:mainnet": "npm --prefix contracts run deploy:mainnet",
     "abis": "node contracts/scripts/export-abis.js",
     "server": "npm --prefix server start",
-    "server:dev": "npm --prefix server run dev"
+    "server:dev": "npm --prefix server run dev",
+    "bot:build": "node bot/build.mjs"
   },
   "dependencies": {
     "@chakra-ui/icons": "^2.2.4",
@@ -36,6 +37,7 @@
     "buffer": "^6.0.3",
     "circomlibjs": "^0.1.7",
     "framer-motion": "^10.18.0",
+    "lightweight-charts": "^5.3.0",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -52,10 +54,12 @@
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "^0.25.12",
     "eslint": "^9.22.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.19",
     "globals": "^16.0.0",
+    "grammy": "^1.48.0",
     "typescript": "~5.7.2",
     "typescript-eslint": "^8.26.1",
     "vite": "^6.3.6",

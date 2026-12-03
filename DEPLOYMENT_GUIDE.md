@@ -62,7 +62,7 @@ The browser never talks to Relay directly. It calls `/api/bridge/*` on the Elyus
 
 | Variable (server) | What it does |
 | --- | --- |
-| `RELAY_API_KEY` | Your Relay key. Optional, but without it you're on Relay's public rate limits and can't use app fees. |
+| `RELAY_API_KEY` | Your Relay key. Required: Relay's quote API rejects calls without one, so the bridge can't quote without it. |
 | `RELAY_APP_FEE_BPS` | Optional fee on every bridge, in basis points (`50` = 0.5%). `0` turns it off. Requires the key. |
 | `RELAY_FEE_RECIPIENT` | Who Relay credits the app fee to. Defaults to `TREASURY_ADDRESS`. App fees accrue on Relay and are claimed from the Relay dashboard, so they are not auto-swapped to HYPE like pool fees. |
 
@@ -150,7 +150,7 @@ Vercel is not a good fit for this server: it runs short-lived functions, while t
 1. railway.com → **New Project → Deploy from GitHub repo** → pick the repo. Root directory: the repo root (where `railway.json` is).
 2. Before the first build finishes, open the service → **Variables** and add the variables from 6.3. The `VITE_*` values are baked in at build time, so if you add or change one later, redeploy.
 3. Service → **Settings → Networking → Generate Domain** (gives `*.up.railway.app`), or **Custom Domain** and add the CNAME record Railway shows at your DNS provider. HTTPS is automatic.
-4. Optional: **Add Volume** to the service, mount path `/data`, and set `DATA_DIR=/data` so the indexer cache survives redeploys. Without it the server re-reads pool events from the deploy block on each boot, which is quick on a new deployment.
+4. Recommended: **Add Volume** to the service, mount path `/data`, and set `DATA_DIR=/data`. It keeps the indexer cache, the stealth gas-help ledger, and any vault stealth payment notice still waiting to be announced across redeploys. Without it the indexer re-reads pool events on each boot (well under a minute today), and a notice pending at the moment of a redeploy is only resent when the sender's browser next opens the site.
 
 ### 6.3 Variables (all on the one service)
 
@@ -178,14 +178,32 @@ Server only, never sent to the browser:
 | `ELYSIUM_RPC_URL` | private RPC for the server (safe here, unlike `VITE_RPC_URL`). **Seal it** |
 | `RPC_FALLBACK_URLS` | optional backup RPCs, comma separated, e.g. a second provider then `https://rpc.elysium.kinetiq.xyz` |
 | `KYBER_API_KEY` | optional; raises Kyber's rate limit for swap quotes. **Seal it** |
+| `COINGECKO_API_KEY` | recommended; a free CoinGecko Demo key keeps Trade charts and holder counts loading quickly (the keyless API allows only a few calls a minute). **Seal it** |
+| `COINGECKO_API_PLAN` | `demo` (default) or `pro` for a paid key |
 | `SETTLE_MAX_LOSS_BPS` | optional, default `500`: fees wait in the settler while the V2 price is more than 5% below market |
 | `TREASURY_ADDRESS` | optional; only used as the default Relay app-fee recipient |
 | `RELAY_APP_FEE_BPS` | `0`, or your bridge fee in bps |
-| `DATA_DIR` | `/data` if you attached a volume |
+| `DATA_DIR` | `/data` with a volume attached (recommended; **required** with the Telegram bot) |
+| `TELEGRAM_BOT_TOKEN` | optional; your bot token from @BotFather. **Seal it** |
+| `BOT_WALLET_SECRET` | required with the bot: `openssl rand -hex 32`. Encrypts every bot wallet key. **Seal it and back it up offline**; losing or changing it makes the stored keys unrecoverable |
+| `TELEGRAM_WEBHOOK_URL` | optional, `https://your-domain` (the domain pointing at this Railway service); empty uses long polling (fine with one replica) |
+| `TELEGRAM_WEBHOOK_SECRET` | optional with the webhook: `openssl rand -hex 32`. Telegram sends it with every update and the server rejects anything without it. **Seal it** |
+| `BOT_ADMIN_IDS` | optional, your Telegram user id for `/stats` |
 
 Sealed variables are still injected into builds and deploys, but no one can read them back from the dashboard, CLI or API.
 
 **Never** put these on Railway: `DEPLOYER_PRIVATE_KEY`, `OWNER_ADDRESS`, `PTAU_POWER`, `CEREMONY_ENTROPY`, `DEV_API_PROXY`, `PORT` (Railway sets it), `VITE_API_URL` (empty = same origin). Don't set `VITE_START_BLOCK` / `START_BLOCK` / any contract address variables either; `deployments.json` provides them.
+
+Live prices reach the browser over Server-Sent Events at `/api/live` (one long-lived HTTP response per open Trade page). Railway passes streaming responses through as is; nothing to configure. The feed reads DexScreener once per watched token every 2 to 4 seconds no matter how many people watch it, and caps connections at 6 per IP and 2,000 in total.
+
+### 6.3a The Telegram bot
+
+The bot runs inside the same server process when `TELEGRAM_BOT_TOKEN` is set, and `npm run build` bundles it into `server/bot/bot.mjs`. It holds wallet keys for its users, so:
+
+- Attach the volume and set `DATA_DIR=/data` first. The bot's users, encrypted keys and orders live in `/data/bot/`. Without a volume every redeploy wipes them and the funds in those wallets can only be recovered from keys users exported.
+- Generate `BOT_WALLET_SECRET` once, seal it, and keep an offline copy. It is the only way to decrypt the stored keys.
+- Keep `numReplicas` at 1 (long polling and the JSON store assume one instance).
+- The deploy log shows `[bot] @yourbot polling` (or `on webhook`) when it is up.
 
 ### 6.4 Check it
 

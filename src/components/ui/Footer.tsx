@@ -6,8 +6,8 @@ import TokenContract from './TokenContract';
 import { fonts, palette } from '../../theme';
 
 const COLUMNS = [
-  { title: 'Rites', links: [{ name: 'Vault', to: '/vault' }, { name: 'Private swap', to: '/swap' }, { name: 'Private transfer', to: '/transfer' }, { name: 'Stealth', to: '/stealth' }] },
-  { title: 'Passage', links: [{ name: 'Bridge', to: '/bridge' }, { name: 'Analytics', to: '/analytics' }, { name: 'Codex', to: '/docs' }, { name: 'About', to: '/about' }] },
+  { title: 'Rites', links: [{ name: 'Vault', to: '/vault' }, { name: 'Trade', to: '/trade' }, { name: 'Send privately', to: '/vault?tab=send' }, { name: 'Receive privately', to: '/vault?tab=receive' }] },
+  { title: 'Passage', links: [{ name: 'Bridge', to: '/bridge' }, { name: 'Analytics', to: '/analytics' }, { name: 'Codex', to: '/docs' }, { name: 'About', to: '/docs/about' }] },
   { title: 'Fine print', links: [{ name: 'Terms', to: '/tos' }, { name: 'Privacy', to: '/privacy' }] },
 ];
 

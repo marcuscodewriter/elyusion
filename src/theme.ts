@@ -49,7 +49,8 @@ const blueScale = {
 const focusRing = `0 0 0 1px ${palette.primary}, 0 0 0 4px rgba(91, 140, 255, 0.15)`;
 
 const field = {
-  bg: 'rgba(4, 8, 18, 0.55)',
+  bg: 'rgba(4, 8, 18, 0.6)',
+  boxShadow: '0 1px 0 rgba(255,255,255,0.03), 0 1px 2px rgba(0,0,0,0.4) inset',
   border: '1px solid',
   borderColor: palette.border,
   borderRadius: 'xl',
@@ -143,7 +144,7 @@ const theme = extendTheme({
           _hover: { bg: 'rgba(91, 140, 255, 0.10)', borderColor: 'rgba(156, 196, 255, 0.45)', transform: 'translateY(-1px)' },
           _active: { bg: 'rgba(91, 140, 255, 0.16)' },
         },
-        ghost: { color: palette.soft, _hover: { bg: 'rgba(156, 196, 255, 0.08)', color: palette.text } },
+        ghost: { color: palette.soft, _hover: { bg: 'rgba(156, 196, 255, 0.08)', color: palette.text }, _active: { bg: 'rgba(156, 196, 255, 0.12)' } },
         subtle: {
           bg: 'rgba(91, 140, 255, 0.10)',
           color: palette.moon,
@@ -175,7 +176,11 @@ const theme = extendTheme({
             fontSize: 'sm',
             py: 2,
             transition: 'color .25s ease, background .3s ease',
-            _selected: { color: palette.text, bg: 'rgba(91, 140, 255, 0.16)', boxShadow: '0 0 0 1px rgba(156,196,255,0.22) inset' },
+            _selected: {
+              color: palette.text,
+              bg: 'linear-gradient(180deg, rgba(91, 140, 255, 0.24), rgba(58, 99, 224, 0.14))',
+              boxShadow: '0 0 0 1px rgba(156,196,255,0.28) inset, 0 1px 0 rgba(255,255,255,0.08) inset, 0 6px 18px -8px rgba(91,140,255,0.55)',
+            },
             _hover: { color: palette.text },
           },
           tabpanel: { px: 0, pt: 6 },

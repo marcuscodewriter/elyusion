@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import fs from 'node:fs';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { isAddress } from 'viem';
 import { config } from './src/config.js';
@@ -11,17 +12,61 @@ import { HttpError, relay, relayerBalance, relayerInfo } from './src/relayer.js'
 import { settleStatus } from './src/settle.js';
 import { startAnalytics, analyticsSummary } from './src/analytics.js';
 import { walletTokens } from './src/explorer.js';
-import { announceFromVault, sponsorCollect, sponsorInfo } from './src/sponsor.js';
+import { announceFromVault, resumeAnnouncements, sponsorCollect, sponsorInfo } from './src/sponsor.js';
 import { swapBuild, swapInfo, swapQuote } from './src/swap.js';
+import { tokenCandles, tokenInfo, trendingTokens, warmMarketData } from './src/tokens.js';
+import { maybeStartBot } from './src/bot.js';
+import { liveStream } from './src/live.js';
 import { resolveFeeRecipient, bridgeChains, bridgeCurrencies, bridgeDeposits, bridgeInfo, bridgeHistory, bridgeQuote, bridgeRequest, bridgeStatus, bridgeSubmitSignature } from './src/bridge.js';
 
 const app = express();
 app.set('trust proxy', 1); // behind nginx / a PaaS load balancer
-app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' }, contentSecurityPolicy: false }));
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    // wallet popups (Coinbase, WalletConnect) need to talk back to the opener
+    crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        defaultSrc: ["'self'"],
+        // proofs compile WebAssembly; no inline or eval'd script is allowed
+        scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+        // the prover's worker threads are started from data: URLs
+        workerSrc: ["'self'", 'blob:', 'data:'],
+        // Chakra and the wallet modal inject styles at runtime
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+        // RPCs, Relay, wallet relays and token logos live on many hosts, all over TLS
+        connectSrc: ["'self'", 'https:', 'wss:'],
+        frameSrc: ['https://verify.walletconnect.com', 'https://verify.walletconnect.org'],
+        frameAncestors: ["'none'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        manifestSrc: ["'self'"],
+      },
+    },
+  }),
+);
+app.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  next();
+});
 app.use(cors({ origin: config.corsOrigins.includes('*') ? true : config.corsOrigins }));
 app.use(express.json({ limit: '200kb' }));
 
-const limiter = (max, windowMs = 60_000) => rateLimit({ windowMs, max, standardHeaders: true, legacyHeaders: false });
+// The Telegram bot runs in this process and calls the API over loopback for all of its users at once; it proves who it is
+// with a per-process token instead of sharing one IP's rate limits.
+const INTERNAL_TOKEN = randomBytes(32).toString('hex');
+const isInternal = (req) => {
+  const got = Buffer.from(String(req.get('x-ely-internal') ?? ''));
+  const want = Buffer.from(INTERNAL_TOKEN);
+  return got.length === want.length && timingSafeEqual(got, want);
+};
+const limiter = (max, windowMs = 60_000) => rateLimit({ windowMs, max, standardHeaders: true, legacyHeaders: false, skip: isInternal });
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // Liveness probe for the hosting platform. Reveals nothing about the relayer or indexer.
@@ -60,6 +105,12 @@ app.get('/api/swap/info', (_req, res) => res.json(swapInfo()));
 app.get('/api/swap/quote', limiter(120), wrap(async (req, res) => res.set('Cache-Control', 'no-store').json(await swapQuote(req.query))));
 app.post('/api/swap/build', limiter(30), wrap(async (req, res) => res.json(await swapBuild(req.body))));
 
+// ---- token market data (Trade page and bot) --------------------------------------------------------
+app.get('/api/token/trending', limiter(60), wrap(async (_req, res) => res.set('Cache-Control', 'public, max-age=120').json(await trendingTokens())));
+app.get('/api/token/:token', limiter(120), wrap(async (req, res) => res.set('Cache-Control', 'public, max-age=10').json(await tokenInfo(req.params.token))));
+app.get('/api/token/:token/candles', limiter(120), wrap(async (req, res) => res.set('Cache-Control', 'public, max-age=5').json(await tokenCandles(req.params.token, req.query.frame))));
+app.get('/api/live', limiter(30), liveStream);
+
 // ---- bridge (Relay proxy) ----------------------------------------------------------------------
 if (config.bridge.enabled) {
   app.get('/api/bridge/info', (_req, res) => res.json(bridgeInfo()));
@@ -77,8 +128,14 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 // ---- optional: serve the built frontend from this process -------------------------------------
 if (config.serveStatic && fs.existsSync(config.staticDir)) {
-  app.use(express.static(config.staticDir, { maxAge: '1h', index: false }));
-  app.get('*', (_req, res) => res.sendFile(path.join(config.staticDir, 'index.html')));
+  // hashed build assets never change; everything else (index.html, circuits, icons) is revalidated
+  app.use(
+    express.static(config.staticDir, {
+      index: false,
+      setHeaders: (res, file) => res.setHeader('Cache-Control', file.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'public, max-age=0, must-revalidate'),
+    }),
+  );
+  app.get('*', (_req, res) => res.set('Cache-Control', 'no-cache').sendFile(path.join(config.staticDir, 'index.html')));
   console.log(`[static] serving ${config.staticDir}`);
 }
 
@@ -109,4 +166,7 @@ app.listen(config.port, config.host, () => {
   }
   startIndexer();
   startAnalytics();
+  warmMarketData([config.token.address, 'native']);
+  resumeAnnouncements();
+  maybeStartBot(app, INTERNAL_TOKEN);
 });

@@ -1,4 +1,4 @@
-import { createPublicClient, isAddress, createWalletClient, custom, defineChain, erc20Abi, http, type Address, type Chain, type EIP1193Provider, type Hex, type PublicClient } from 'viem';
+import { createPublicClient, isAddress, createWalletClient, custom, defineChain, erc20Abi, http, type Address, type Chain, type EIP1193Provider, type Hex, type PublicClient, type WalletClient } from 'viem';
 import { isAxiosError } from 'axios';
 import { api } from './api';
 
@@ -31,7 +31,8 @@ export interface BridgeChain {
 interface FeeAmount {
   amount?: string;
   amountFormatted?: string;
-  amountUsd?: string;
+  /** Null when Relay has no USD price for the currency. */
+  amountUsd?: string | null;
   currency?: { symbol?: string; decimals?: number; address?: string; chainId?: number };
 }
 
@@ -40,33 +41,39 @@ interface CurrencyAmount extends FeeAmount {
   minimumAmount?: string;
 }
 
-export interface StepItem {
-  status: 'complete' | 'incomplete';
-  data?: Record<string, unknown> & { chainId?: number };
-  check?: { endpoint: string; method: string };
+/** Costs have a negative `usd`; `sponsored` is positive. */
+interface FeeComponent {
+  usd?: string;
+  amount?: string;
+  amountFormatted?: string;
 }
 
+/** One action per step (Relay quote v3). Ids can repeat, e.g. two `approve` steps. */
 export interface QuoteStep {
   id: string;
   action: string;
   description: string;
   kind: 'transaction' | 'signature';
-  requestId?: string;
-  depositAddress?: string;
-  items: StepItem[];
+  status: 'complete' | 'incomplete';
+  data?: Record<string, unknown> & { chainId?: number };
+  check?: { endpoint: string; method: string };
+  depositAddress?: { address: string; type?: 'strict' | 'open' } | null;
 }
 
 export interface Quote {
+  requestId?: string;
   steps: QuoteStep[];
-  fees: Partial<Record<'gas' | 'relayer' | 'relayerGas' | 'relayerService' | 'app', FeeAmount>>;
+  fees: Partial<Record<'execution' | 'swap' | 'platform' | 'app' | 'sponsored', FeeComponent>> & { currency?: FeeAmount['currency'] };
+  /** Gas the wallet pays on the origin chain, approvals included. Omitted when zero. */
+  originGas?: FeeAmount;
   details: {
     operation?: string;
     timeEstimate?: number;
     rate?: string;
     currencyIn?: CurrencyAmount;
     currencyOut?: CurrencyAmount;
-    totalImpact?: { usd?: string; percent?: string };
-    swapImpact?: { usd?: string; percent?: string };
+    totalImpact?: { usd?: string; percent?: string } | null;
+    swapImpact?: { usd?: string; percent?: string } | null;
     slippageTolerance?: { destination?: { percent?: string }; origin?: { percent?: string } };
   };
 }
@@ -295,14 +302,18 @@ export async function switchWalletChain(provider: EIP1193Provider, chain: Bridge
 // ---- execution ---------------------------------------------------------------------------------------
 export type ItemState = 'idle' | 'wallet' | 'confirming' | 'waiting' | 'done' | 'failed';
 
-export interface ProgressItem {
+export interface ProgressStep {
+  id: string;
+  action: string;
+  description: string;
+  kind: QuoteStep['kind'];
   state: ItemState;
   chainId?: number;
   txHash?: string;
 }
 
 export interface Progress {
-  steps: { id: string; action: string; description: string; kind: QuoteStep['kind']; items: ProgressItem[] }[];
+  steps: ProgressStep[];
   status?: IntentStatus;
   requestId?: string;
   fillTxHashes: string[];
@@ -310,9 +321,11 @@ export interface Progress {
   done: boolean;
 }
 
+const progressStep = (s: QuoteStep): ProgressStep => ({ id: s.id, action: s.action, description: s.description, kind: s.kind, state: 'idle' });
+
 export const initialProgress = (quote: Quote): Progress => ({
-  steps: quote.steps.map((s) => ({ id: s.id, action: s.action, description: s.description, kind: s.kind, items: s.items.map(() => ({ state: 'idle' as const })) })),
-  requestId: quote.steps.find((s) => s.requestId)?.requestId,
+  steps: quote.steps.map(progressStep),
+  requestId: quote.requestId,
   fillTxHashes: [],
   done: false,
 });
@@ -340,15 +353,24 @@ async function pollStatus(requestId: string, onStatus: (s: StatusResponse) => vo
 
 interface ExecuteArgs {
   quote: Quote;
-  provider: EIP1193Provider;
+  /** browser wallet; not needed when `wallet` signs locally */
+  provider?: EIP1193Provider;
   account: Address;
+  /** wallet that signs on `chain` by itself (a key held by the server), used instead of `provider` */
+  wallet?: (chain?: BridgeChain) => WalletClient;
   chains: BridgeChain[];
   onProgress: (p: Progress) => void;
   signal: { cancelled: boolean };
 }
 
 /** Runs every step Relay returned (approvals, deposits, signatures) with the user's wallet and tracks the fill. */
-export async function executeQuote({ quote, provider, account, chains, onProgress, signal }: ExecuteArgs): Promise<Progress> {
+export async function executeQuote({ quote, provider, account, wallet: localWallet, chains, onProgress, signal }: ExecuteArgs): Promise<Progress> {
+  const walletOn = (chain?: BridgeChain): WalletClient => {
+    if (localWallet) return localWallet(chain);
+    if (!provider) throw new Error('Connect a wallet');
+    return createWalletClient({ account, chain: chain ? toViemChain(chain) : undefined, transport: custom(provider) });
+  };
+  const switchTo = (chain: BridgeChain) => (localWallet || !provider ? Promise.resolve() : ensureChain(provider, chain));
   const progress = initialProgress(quote);
   const emit = () => onProgress(structuredClone(progress));
   const chainById = (id: number) => {
@@ -358,87 +380,92 @@ export async function executeQuote({ quote, provider, account, chains, onProgres
   };
   emit();
   try {
-    for (const [si, step] of quote.steps.entries()) {
-      for (const [ii, item] of step.items.entries()) {
-        if (signal.cancelled) return progress;
-        const p = progress.steps[si]!.items[ii]!;
-        if (item.status === 'complete') {
-          p.state = 'done';
-          continue;
+    const steps = [...quote.steps];
+    for (let si = 0; si < steps.length; si++) {
+      const step = steps[si]!;
+      if (signal.cancelled) return progress;
+      const p = progress.steps[si]!;
+      if (step.status === 'complete') {
+        p.state = 'done';
+        continue;
+      }
+      const data = step.data ?? {};
+      if (step.kind === 'transaction') {
+        const chain = chainById(Number(data.chainId));
+        p.chainId = chain.id;
+        p.state = 'wallet';
+        emit();
+        await switchTo(chain);
+        const wallet = walletOn(chain);
+        const hash = await wallet.sendTransaction({
+          account: wallet.account ?? account,
+          chain: toViemChain(chain),
+          to: data.to as Address,
+          data: (data.data as Hex) || undefined,
+          value: data.value ? BigInt(String(data.value)) : 0n,
+          gas: data.gas ? BigInt(String(data.gas)) : undefined,
+        });
+        p.txHash = hash;
+        p.state = 'confirming';
+        emit();
+        const receipt = await publicClientFor(chain).waitForTransactionReceipt({ hash, timeout: 10 * 60_000 });
+        if (receipt.status !== 'success') throw new Error('The transaction did not go through. Only the network fee was spent.');
+      } else {
+        const sign = data.sign as { signatureKind: 'eip191' | 'eip712'; message?: string; domain?: Record<string, unknown>; types?: Record<string, unknown>; value?: Record<string, unknown>; primaryType?: string; chainId?: number };
+        const post = data.post as { endpoint: string; method: string; body?: unknown } | undefined;
+        p.state = 'wallet';
+        emit();
+        const wallet = walletOn();
+        let signature: Hex;
+        if (sign.signatureKind === 'eip191') {
+          const msg = String(sign.message ?? '');
+          signature = await wallet.signMessage({ account: wallet.account ?? account, message: /^0x[0-9a-fA-F]*$/.test(msg) ? { raw: msg as Hex } : msg });
+        } else {
+          const domainChainId = Number((sign.domain as { chainId?: number } | undefined)?.chainId);
+          if (domainChainId) await switchTo(chainById(domainChainId));
+          const { EIP712Domain: _drop, ...types } = (sign.types ?? {}) as Record<string, unknown>;
+          void _drop;
+          signature = await wallet.signTypedData({
+            account: wallet.account ?? account,
+            domain: sign.domain,
+            types,
+            primaryType: String(sign.primaryType),
+            message: sign.value ?? {},
+          } as unknown as Parameters<typeof wallet.signTypedData>[0]);
         }
-        const data = item.data ?? {};
-        if (step.kind === 'transaction') {
-          const chain = chainById(Number(data.chainId));
-          p.chainId = chain.id;
-          p.state = 'wallet';
-          emit();
-          await ensureChain(provider, chain);
-          const wallet = createWalletClient({ account, chain: toViemChain(chain), transport: custom(provider) });
-          const hash = await wallet.sendTransaction({
-            account,
-            chain: toViemChain(chain),
-            to: data.to as Address,
-            data: (data.data as Hex) || undefined,
-            value: data.value ? BigInt(String(data.value)) : 0n,
-            gas: data.gas ? BigInt(String(data.gas)) : undefined,
-          });
-          p.txHash = hash;
+        if (post) {
           p.state = 'confirming';
           emit();
-          const receipt = await publicClientFor(chain).waitForTransactionReceipt({ hash, timeout: 10 * 60_000 });
-          if (receipt.status !== 'success') throw new Error('The transaction did not go through. Only the network fee was spent.');
-        } else {
-          const sign = data.sign as { signatureKind: 'eip191' | 'eip712'; message?: string; domain?: Record<string, unknown>; types?: Record<string, unknown>; value?: Record<string, unknown>; primaryType?: string; chainId?: number };
-          const post = data.post as { endpoint: string; method: string; body?: unknown } | undefined;
-          p.state = 'wallet';
-          emit();
-          const wallet = createWalletClient({ account, transport: custom(provider) });
-          let signature: Hex;
-          if (sign.signatureKind === 'eip191') {
-            const msg = String(sign.message ?? '');
-            signature = await wallet.signMessage({ account, message: /^0x[0-9a-fA-F]*$/.test(msg) ? { raw: msg as Hex } : msg });
-          } else {
-            const domainChainId = Number((sign.domain as { chainId?: number } | undefined)?.chainId);
-            if (domainChainId) await ensureChain(provider, chainById(domainChainId));
-            const { EIP712Domain: _drop, ...types } = (sign.types ?? {}) as Record<string, unknown>;
-            void _drop;
-            signature = await wallet.signTypedData({
-              account,
-              domain: sign.domain,
-              types,
-              primaryType: String(sign.primaryType),
-              message: sign.value ?? {},
-            } as unknown as Parameters<typeof wallet.signTypedData>[0]);
-          }
-          if (post) {
-            p.state = 'confirming';
-            emit();
-            await call(api.post('/bridge/signature', { endpoint: post.endpoint, method: post.method, body: post.body, signature }));
+          const res = await call<{ steps?: QuoteStep[] }>(api.post('/bridge/signature', { endpoint: post.endpoint, method: post.method, body: post.body, signature }));
+          // A permit can start a transaction the wallet must send before the remaining quote steps.
+          if (res?.steps?.length) {
+            steps.splice(si + 1, 0, ...res.steps);
+            progress.steps.splice(si + 1, 0, ...res.steps.map(progressStep));
           }
         }
-        if (item.check && progress.requestId) {
-          p.state = 'waiting';
-          emit();
-          await pollStatus(
-            progress.requestId,
-            (s) => {
-              progress.status = s.status;
-              progress.fillTxHashes = s.txHashes ?? [];
-              emit();
-            },
-            signal,
-          );
-        }
-        p.state = 'done';
-        emit();
       }
+      if (step.check && progress.requestId) {
+        p.state = 'waiting';
+        emit();
+        await pollStatus(
+          progress.requestId,
+          (s) => {
+            progress.status = s.status;
+            progress.fillTxHashes = s.txHashes ?? [];
+            emit();
+          },
+          signal,
+        );
+      }
+      p.state = 'done';
+      emit();
     }
     progress.done = true;
     if (!progress.status) progress.status = 'success';
     emit();
     return progress;
   } catch (e) {
-    for (const s of progress.steps) for (const it of s.items) if (it.state !== 'done' && it.state !== 'idle') it.state = 'failed';
+    for (const s of progress.steps) if (s.state !== 'done' && s.state !== 'idle') s.state = 'failed';
     const err = e as { shortMessage?: string; message?: string; code?: number };
     progress.error = err.code === 4001 || /reject|denied/i.test(err.message ?? '') ? 'You declined the request in your wallet.' : (err.shortMessage || err.message || 'Bridge failed').split('\n')[0];
     emit();

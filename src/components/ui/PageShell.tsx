@@ -13,7 +13,7 @@ export default function PageShell({
   maxW = 'container.xl',
   pt = 14,
   ...rest
-}: { children: ReactNode; maxW?: ContainerProps['maxW']; pt?: number } & Omit<ContainerProps, 'children'>) {
+}: { children: ReactNode; maxW?: ContainerProps['maxW']; pt?: ContainerProps['pt'] } & Omit<ContainerProps, 'children'>) {
   const reduce = useReducedMotion();
   return (
     <Box minH="100vh" position="relative" overflowX="clip">

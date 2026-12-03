@@ -2,6 +2,7 @@ import { getAbiItem, type Hex, type PublicClient } from 'viem';
 import { shieldedPoolAbi } from '../../abi';
 import { api } from '../api';
 import { contracts, type PoolConfig } from '../../config/contracts';
+import { scanHead } from '../../config/chains';
 import { initPoseidon } from './poseidon';
 import { MerkleTree } from './tree';
 import { Utxo, decryptNote } from './notes';
@@ -55,7 +56,7 @@ async function fetchFromApi(pool: string, from: number): Promise<{ events: Commi
 
 /** `eth_getLogs` over a long range, halving the window whenever the RPC rejects it. */
 async function fetchFromLogs(client: PublicClient, pool: Hex, fromBlock: bigint): Promise<{ events: CommitmentEvent[]; lastBlock: bigint }> {
-  const latest = await client.getBlockNumber();
+  const latest = await scanHead(client);
   const events: CommitmentEvent[] = [];
   let start = fromBlock;
   let span = 500_000n;

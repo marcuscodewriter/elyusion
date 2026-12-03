@@ -4,6 +4,13 @@ import { CIRCUIT_WASM_URL, CIRCUIT_ZKEY_URL, FIELD_SIZE, LEVELS } from './consta
 import type { MerkleTree } from './tree';
 import { Utxo } from './notes';
 
+let circuitFiles = { wasm: CIRCUIT_WASM_URL, zkey: CIRCUIT_ZKEY_URL };
+
+/** Where the circuit files are loaded from: URLs in the browser, file paths when proving on a server. */
+export function setCircuitFiles(files: { wasm: string; zkey: string }) {
+  circuitFiles = files;
+}
+
 export interface ExtData {
   recipient: Address;
   extAmount: bigint;
@@ -102,7 +109,7 @@ export async function proveTransaction(p: ProveParams): Promise<{ args: ProofArg
   };
   const stringInput = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, str(v)]));
 
-  const { proof } = await snarkjs.groth16.fullProve(stringInput, CIRCUIT_WASM_URL, CIRCUIT_ZKEY_URL);
+  const { proof } = await snarkjs.groth16.fullProve(stringInput, circuitFiles.wasm, circuitFiles.zkey);
 
   const args: ProofArgs = {
     a: [BigInt(proof.pi_a[0]!), BigInt(proof.pi_a[1]!)],

@@ -3,9 +3,10 @@ import { config } from './config.js';
 import { publicClient } from './chain.js';
 import { poolAbi } from './abi.js';
 import { findPool, knownPools } from './pools.js';
-import { account, serial, wallet } from './wallet.js';
+import { account, broadcastContract, serial } from './wallet.js';
 import { afterRelay } from './settle.js';
 import { HttpError } from './errors.js';
+import { parseAnnouncement, queueAnnouncement } from './sponsor.js';
 
 export { HttpError };
 
@@ -86,13 +87,21 @@ export async function relay(body) {
   const pct = (moved * BigInt(config.relayer.feeBps)) / 10_000n;
   const required = pct > minFeeFor(pool) ? pct : minFeeFor(pool);
   if (ext.fee < required) throw new HttpError(400, `Fee too low: need at least ${required} (smallest units)`);
+  // A stealth payment out of the vault: the notice that lets the recipient find it is sent once this lands.
+  let notice;
+  if (body.announce) {
+    if (!config.contracts.stealth) throw new HttpError(503, 'Private sending from the vault is unavailable right now');
+    if (ext.extAmount >= 0n || ext.data !== '0x') throw new HttpError(400, 'Only a plain withdrawal can carry a payment notice');
+    notice = parseAnnouncement(body.announce, ext.recipient);
+  }
 
   return serial(async () => {
     try {
       // Simulate first: invalid proofs, spent notes or stale roots are rejected without spending gas.
       const { request } = await publicClient.simulateContract({ account, address: pool.pool, abi: poolAbi, functionName: 'transact', args: [args, ext], value: 0n });
-      const txHash = await wallet.writeContract(request);
+      const txHash = await broadcastContract(request);
       console.log(`[relayer] ${pool.symbol} tx ${txHash} fee=${ext.fee}`);
+      if (notice) queueAnnouncement(txHash, notice);
       afterRelay(pool, txHash);
       return { txHash };
     } catch (e) {

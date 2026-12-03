@@ -30,7 +30,15 @@ export async function relayFetch(path, { method = 'GET', body, query } = {}) {
   } catch {
     data = { message: text.slice(0, 200) };
   }
-  if (!res.ok) throw new HttpError(res.status >= 500 ? 502 : 400, unbrand(data?.message || data?.error) || `The bridge could not complete that request (${res.status})`);
+  if (res.status === 401 || res.status === 403) {
+    console.error(`[bridge] ${path} rejected the API key (${res.status} ${data?.errorCode ?? ''}). Check RELAY_API_KEY.`);
+    throw new HttpError(503, 'The bridge is unavailable right now');
+  }
+  if (!res.ok) {
+    const revert = data?.errorData?.revert?.message;
+    const msg = unbrand(data?.message || data?.error);
+    throw new HttpError(res.status >= 500 ? 502 : 400, (msg && revert ? `${msg}: ${revert}` : msg) || `The bridge could not complete that request (${res.status})`);
+  }
   return data;
 }
 
@@ -153,6 +161,8 @@ const DEPOSIT_USER = '0x000000000000000000000000000000000000dEaD';
 const REFUND_TO_DEPOSITOR = '0x0000000000000000000000000000000000000000';
 
 export async function bridgeQuote(b = {}) {
+  // /quote/v3 answers 401 to every request without a key.
+  if (!rc.apiKey) throw new HttpError(503, 'Bridge quotes are unavailable right now');
   const originChainId = Number(b.originChainId);
   const destinationChainId = Number(b.destinationChainId);
   if (!Number.isInteger(originChainId) || !Number.isInteger(destinationChainId)) throw new HttpError(400, 'Invalid chain');
@@ -200,8 +210,9 @@ export async function bridgeQuote(b = {}) {
   }
 
   const slippage = b.slippageTolerance !== undefined && /^\d{1,4}$/.test(String(b.slippageTolerance)) ? String(b.slippageTolerance) : undefined;
-  const fees = rc.apiKey ? await appFees() : undefined;
-  const quote = await relayFetch('/quote/v2', {
+  const fees = await appFees();
+  // v3 rejects unknown fields with 400, so only documented parameters go in this body.
+  const quote = await relayFetch('/quote/v3', {
     method: 'POST',
     body: {
       user,
@@ -216,8 +227,7 @@ export async function bridgeQuote(b = {}) {
       topupGas: b.topupGas === true ? true : undefined,
       useDepositAddress: deposit || undefined,
       refundTo,
-      // Relay rejects custom referrers and app fees on unauthenticated requests.
-      referrer: rc.apiKey ? rc.referrer : undefined,
+      referrer: rc.referrer,
       appFees: fees,
     },
   });

@@ -3,7 +3,7 @@
 import { erc20Abi, maxUint256, zeroAddress } from 'viem';
 import { config } from './config.js';
 import { publicClient } from './chain.js';
-import { account, serial, wallet } from './wallet.js';
+import { account, broadcastContract, serial } from './wallet.js';
 import { settlerAbi, v2RouterAbi, poolFeeAbi } from './abi.js';
 import { listedPrice } from './prices.js';
 
@@ -50,7 +50,7 @@ async function fairPrice(token, amount, out) {
 const withSlippage = (out) => (out * BigInt(10_000 - config.settle.slippageBps)) / 10_000n;
 
 async function send(request) {
-  const hash = await wallet.writeContract(request);
+  const hash = await broadcastContract(request);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== 'success') throw new Error(`tx ${hash} reverted`);
   return hash;

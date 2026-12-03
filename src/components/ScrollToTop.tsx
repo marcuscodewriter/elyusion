@@ -13,7 +13,7 @@ const ScrollToTop = () => {
     previousPathnameRef.current = currentPathname;
     
     // Check if both paths are app (tab) routes
-    const isAppRoute = (path: string) => ['/vault', '/swap', '/transfer', '/stealth'].some((p) => path.startsWith(p));
+    const isAppRoute = (path: string) => ['/vault', '/transfer', '/stealth'].some((p) => path.startsWith(p));
     const isPreviousApp = isAppRoute(previousPathname);
     const isCurrentApp = isAppRoute(currentPathname);
     

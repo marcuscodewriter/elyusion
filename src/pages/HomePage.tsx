@@ -15,9 +15,9 @@ const MotionBox = motion(Box);
 
 const RITES: { mark: string; icon: IconType; title: string; body: string; to: string }[] = [
   { mark: 'I', icon: FaLock, title: 'The Vault', body: 'Put any token into your private vault and take it out to any address later. No one can connect the two.', to: '/vault' },
-  { mark: 'II', icon: FaExchangeAlt, title: 'The Exchange', body: 'Trade one token for another straight from your vault, without anyone seeing who made the trade.', to: '/swap' },
-  { mark: 'III', icon: FaEyeSlash, title: 'The Whisper', body: 'Send tokens to another member privately. The amount stays hidden and nothing links you together.', to: '/transfer' },
-  { mark: 'IV', icon: FaUserSecret, title: 'The Mask', body: 'Get paid at a brand-new address every time, so no one can add up what you receive.', to: '/stealth' },
+  { mark: 'II', icon: FaExchangeAlt, title: 'The Exchange', body: 'Paste any token, see its chart and buy or sell it through the vault, so the trade itself cannot be traced to you.', to: '/trade' },
+  { mark: 'III', icon: FaEyeSlash, title: 'The Whisper', body: 'Pay anyone from your vault by pasting their wallet address. The amount stays hidden and nothing links you together.', to: '/vault?tab=send' },
+  { mark: 'IV', icon: FaUserSecret, title: 'The Mask', body: 'Turn on private receiving once, share your normal wallet address, and payments land straight in your vault.', to: '/vault?tab=receive' },
 ];
 
 const PASSAGE = [
