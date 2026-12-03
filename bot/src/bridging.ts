@@ -3,6 +3,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import {
   executeQuote,
   fetchBridgeChains,
+  fetchCurrencies,
   fetchDeposits,
   fetchQuote,
   fetchStatus,
@@ -36,6 +37,8 @@ export interface BridgeDraft {
   amount?: bigint;
   recipient?: string;
   refundTo?: string;
+  /** The token list on screen, so a button index always means the token that was shown. */
+  choices?: Token[];
 }
 
 // Shown first; everything else Relay supports is under "More".
@@ -62,11 +65,20 @@ export async function chainChoices(opts: { sending: boolean; walletOnly: boolean
   return [...list].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
-export function tokenChoices(chain: BridgeChain): Token[] {
+/**
+ * Tokens to pick from, the same list the site's token picker shows: the chain's native coin and featured
+ * tokens, then Relay's default list for the chain. With `term`, a Relay search by name, symbol or address.
+ */
+export async function tokenChoices(chain: BridgeChain, term?: string): Promise<Token[]> {
+  const q = term?.trim();
+  const base: Token[] = q ? [] : [chain.currency, ...chain.featuredTokens];
+  const found = await fetchCurrencies({ chainIds: [chain.id], ...(q ? (isValidAddressFor(chain, q) ? { address: q } : { term: q }) : {}), limit: 50 }).catch(
+    () => [] as BridgeCurrency[],
+  );
   const seen = new Set<string>();
-  return [chain.currency, ...chain.featuredTokens].filter((t) => {
+  return [...base, ...found.filter((c) => c.chainId === chain.id).map(({ chainId: _, ...t }) => t)].filter((t) => {
     const k = t.address.toLowerCase();
-    if (seen.has(k)) return false;
+    if (!t.symbol || seen.has(k)) return false;
     seen.add(k);
     return true;
   });

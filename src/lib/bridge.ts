@@ -1,6 +1,7 @@
 import { createPublicClient, isAddress, createWalletClient, custom, defineChain, erc20Abi, http, type Address, type Chain, type EIP1193Provider, type Hex, type PublicClient, type WalletClient } from 'viem';
 import { isAxiosError } from 'axios';
 import { api } from './api';
+import { storage } from './storage';
 
 // ---- types (subset of the Relay API that the bridge UI uses) ----------------------------------------
 export interface BridgeCurrency {
@@ -512,11 +513,11 @@ const ORDER_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function loadDepositOrder(): DepositOrder | undefined {
   try {
-    const o = JSON.parse(localStorage.getItem(ORDER_KEY) ?? 'null') as DepositOrder | null;
+    const o = JSON.parse(storage.get(ORDER_KEY) ?? 'null') as DepositOrder | null;
     return o && Date.now() - o.createdAt < ORDER_TTL_MS ? o : undefined;
   } catch {
     return undefined;
   }
 }
 
-export const saveDepositOrder = (o?: DepositOrder) => (o ? localStorage.setItem(ORDER_KEY, JSON.stringify(o)) : localStorage.removeItem(ORDER_KEY));
+export const saveDepositOrder = (o?: DepositOrder) => (o ? storage.set(ORDER_KEY, JSON.stringify(o)) : storage.remove(ORDER_KEY));

@@ -6,6 +6,7 @@ import { FaArrowRight, FaChevronRight, FaSearch, FaSignature } from 'react-icons
 import { useAccount, useSignMessage } from 'wagmi';
 import { errorStatus, fetchHistory, historyMessage, type BridgeChain, type BridgeRequest, type HistoryProof } from '../../lib/bridge';
 import { fmtNumber, timeAgo } from '../../lib/format';
+import { storage } from '../../lib/storage';
 import { fonts, palette } from '../../theme';
 import Panel from '../ui/Panel';
 import { Eyebrow } from '../ui/Reveal';
@@ -21,7 +22,7 @@ const proofKey = (address: string) => `ely:bridge-history:${address.toLowerCase(
 function loadProof(address?: string): HistoryProof | undefined {
   if (!address) return undefined;
   try {
-    const p = JSON.parse(localStorage.getItem(proofKey(address)) ?? 'null') as HistoryProof | null;
+    const p = JSON.parse(storage.get(proofKey(address)) ?? 'null') as HistoryProof | null;
     return p && p.address.toLowerCase() === address.toLowerCase() && Date.now() - Date.parse(p.issuedAt) < PROOF_TTL_MS ? p : undefined;
   } catch {
     return undefined;
@@ -58,7 +59,7 @@ export default function BridgeTracker() {
   useEffect(() => {
     const err = history.error;
     if (address && errorStatus(err) === 401) {
-      localStorage.removeItem(proofKey(address));
+      storage.remove(proofKey(address));
       setProof(undefined);
     }
   }, [history.error, address]);
@@ -70,7 +71,7 @@ export default function BridgeTracker() {
       const issuedAt = new Date().toISOString();
       const signature = await signMessageAsync({ message: historyMessage(address, issuedAt) });
       const next = { address, issuedAt, signature };
-      localStorage.setItem(proofKey(address), JSON.stringify(next));
+      storage.set(proofKey(address), JSON.stringify(next));
       setProof(next);
     } catch (e) {
       setSignError((e as { shortMessage?: string }).shortMessage ?? 'Signature cancelled');

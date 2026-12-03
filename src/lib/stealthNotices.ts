@@ -1,5 +1,6 @@
 import type { Hex } from 'viem';
 import { api } from './api';
+import { storage } from './storage';
 import type { PaymentNotice } from './shielded/relayer';
 
 /**
@@ -16,13 +17,13 @@ const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
 const load = (): PendingNotice[] => {
   try {
-    const list = JSON.parse(localStorage.getItem(KEY) ?? '[]') as PendingNotice[];
+    const list = JSON.parse(storage.get(KEY) ?? '[]') as PendingNotice[];
     return Array.isArray(list) ? list.filter((n) => Date.now() - n.at < MAX_AGE_MS) : [];
   } catch {
     return [];
   }
 };
-const save = (list: PendingNotice[]) => (list.length ? localStorage.setItem(KEY, JSON.stringify(list)) : localStorage.removeItem(KEY));
+const save = (list: PendingNotice[]) => (list.length ? storage.set(KEY, JSON.stringify(list)) : storage.remove(KEY));
 
 export function rememberNotice(n: PendingNotice) {
   save([...load().filter((x) => x.withdrawTx.toLowerCase() !== n.withdrawTx.toLowerCase()), n]);

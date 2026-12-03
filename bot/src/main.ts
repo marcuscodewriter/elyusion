@@ -40,6 +40,7 @@ type Pending =
   | { kind: 'sell-amount'; token: string }
   | { kind: 'send-address' }
   | { kind: 'send-amount'; to: Address }
+  | { kind: 'bridge-token-search'; which: 'from' | 'to' }
   | { kind: 'bridge-amount' }
   | { kind: 'bridge-recipient' }
   | { kind: 'bridge-refund' };
@@ -234,17 +235,31 @@ async function bridgeChainStep(ctx: Context, draft: BridgeDraft, which: 'from' |
   await ctx.editMessageText(`<b>Bridge</b>\n\n${title}`, { ...HTML, reply_markup: kb });
 }
 
-async function bridgeTokenStep(ctx: Context, draft: BridgeDraft, which: 'from' | 'to') {
+/** `term` searches Relay; `reply` sends a new message (after a typed search) instead of editing the menu. */
+async function bridgeTokenStep(ctx: Context, draft: BridgeDraft, which: 'from' | 'to', opts: { page?: number; term?: string; reply?: boolean } = {}) {
   const chain = which === 'from' ? draft.from! : draft.to!;
+  const page = opts.page ?? 0;
+  if (page === 0 || !draft.choices) draft.choices = await tokenChoices(chain, opts.term);
+  const list = draft.choices;
+  const per = 16;
   const kb = new InlineKeyboard();
-  tokenChoices(chain)
-    .slice(0, 12)
-    .forEach((t, i) => {
-      kb.text(t.symbol, `br:${which}t:${i}`);
-      if (i % 4 === 3) kb.row();
-    });
-  kb.row().text('✖ Cancel', 'br:cancel');
-  await ctx.editMessageText(`<b>Bridge</b>\n\nWhich token ${which === 'from' ? 'are you sending' : 'should arrive'} on ${esc(chain.name)}?`, { ...HTML, reply_markup: kb });
+  list.slice(page * per, page * per + per).forEach((t, i) => {
+    kb.text(`${t.verified === false ? '⚠️ ' : ''}${t.symbol}`.slice(0, 24), `br:${which}t:${page * per + i}`);
+    if (i % 4 === 3) kb.row();
+  });
+  kb.row();
+  if (page > 0) kb.text('‹ Prev', `br:${which}tp:${page - 1}`);
+  if ((page + 1) * per < list.length) kb.text('More ›', `br:${which}tp:${page + 1}`);
+  kb.row().text('🔎 Search or paste address', `br:${which}ts`).row().text('✖ Cancel', 'br:cancel');
+  const head = opts.term
+    ? list.length
+      ? `Results for "${esc(opts.term)}" on ${esc(chain.name)}:`
+      : `Nothing found for "${esc(opts.term)}" on ${esc(chain.name)}. Try another name or paste the token address.`
+    : `Which token ${which === 'from' ? 'are you sending' : 'should arrive'} on ${esc(chain.name)}?`;
+  const warn = list.some((t) => t.verified === false) ? '\n⚠️ = not verified by Relay. Check the address before you bridge.' : '';
+  const text = `<b>Bridge</b>\n\n${head}${warn}`;
+  if (opts.reply) await ctx.reply(text, { ...HTML, reply_markup: kb });
+  else await ctx.editMessageText(text, { ...HTML, reply_markup: kb });
 }
 
 async function bridgeAmountStep(ctx: Context, user: BotUser, draft: BridgeDraft) {
@@ -684,6 +699,20 @@ export async function startBot(opts: { app?: { post: (path: string, handler: unk
     else draft.to = chain;
     await bridgeTokenStep(ctx, draft, ctx.match[1] as 'from' | 'to');
   });
+  bot.callbackQuery(/^br:(from|to)tp:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const draft = session(ctx.from.id).bridge;
+    if (draft) await bridgeTokenStep(ctx, draft, ctx.match[1] as 'from' | 'to', { page: Number(ctx.match[2]) });
+  });
+  bot.callbackQuery(/^br:(from|to)ts$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const s = session(ctx.from.id);
+    if (!s.bridge) return ctx.editMessageText('Start again with /bridge.');
+    const which = ctx.match[1] as 'from' | 'to';
+    s.pending = { kind: 'bridge-token-search', which };
+    const chain = which === 'from' ? s.bridge.from : s.bridge.to;
+    await ctx.reply(`Type a token name or symbol, or paste its ${esc(chain?.name ?? '')} address.`, { ...HTML, reply_markup: { force_reply: true } });
+  });
   bot.callbackQuery(/^br:(from|to)t:(\d+)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     const user = userOf(ctx);
@@ -691,8 +720,12 @@ export async function startBot(opts: { app?: { post: (path: string, handler: unk
     if (!draft) return ctx.editMessageText('Start again with /bridge.');
     const which = ctx.match[1] as 'from' | 'to';
     const chain = which === 'from' ? draft.from : draft.to;
-    const tok = chain ? tokenChoices(chain)[Number(ctx.match[2])] : undefined;
+    const tok = chain ? draft.choices?.[Number(ctx.match[2])] : undefined;
     if (!tok) return;
+    draft.choices = undefined;
+    session(user.id).pending = undefined;
+    const note = tok.verified === false ? `\n⚠️ ${esc(tok.symbol)} is not verified by Relay: ${code(tok.address)}` : '';
+    if (note) await ctx.reply(`Picked ${esc(tok.symbol)} on ${esc(chain!.name)}.${note}`, HTML);
     if (which === 'from') {
       draft.fromToken = tok;
       await bridgeChainStep(ctx, draft, 'to');
@@ -840,6 +873,9 @@ export async function startBot(opts: { app?: { post: (path: string, handler: unk
       });
     }
 
+    if (pending?.kind === 'bridge-token-search' && s.bridge) {
+      return bridgeTokenStep(ctx, s.bridge, pending.which, { term: text.slice(0, 64), reply: true });
+    }
     if (pending?.kind === 'bridge-amount' && s.bridge) {
       const draft = s.bridge;
       const dec = draft.fromToken!.decimals;

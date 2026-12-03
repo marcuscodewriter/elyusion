@@ -150,7 +150,17 @@ export default function TradePanel({ token }: { token: TokenInfo }) {
           if (real.receiveMin < plan.receiveMin) throw new Error(`The vault for ${token.symbol} is open now, but the price moved. Check the new price and try again.`);
         }
         try {
-          const res = await executeTrade({ client: publicClient, walletClient: walletClient ?? undefined, address, account, relayer, step }, real, bal.walletUsable);
+          const confirm = {
+            title: `Confirm a private ${side === 'buy' ? 'buy' : 'sell'}`,
+            lines: [
+              `Pay: ${fmtUnits(real.amountIn, real.poolIn.decimals, 6)} ${real.poolIn.symbol} from your vault`,
+              `Receive at least: ${fmtUnits(real.receiveMin, real.poolOut.decimals, 6)} ${real.poolOut.symbol}`,
+              `Token: ${token.address.toLowerCase()}`,
+              `Delivered to: ${real.delivery === 'wallet' ? `your wallet (${address?.toLowerCase()})` : 'your vault'}`,
+              `Price protection: ${Number(real.slippageBps) / 100}%`,
+            ],
+          };
+          const res = await executeTrade({ client: publicClient, walletClient: walletClient ?? undefined, address, account, relayer, step, confirm }, real, bal.walletUsable);
           setAmount('');
           return res.withdrawHash ?? res.swapHash;
         } finally {

@@ -114,7 +114,15 @@ function RevealPanel({ pool, setPool }: { pool?: PoolConfig; setPool: (p: PoolCo
       if (!isAddress(recipient)) throw new Error('Enter a valid address');
       const ctx = { client: publicClient, account, pool, relayer, useRelayer, walletClient: walletClient ?? undefined, address, step };
       const opts = relayOpts(ctx, wei);
-      const fresh = await ensureSpendable(ctx, wei + (opts.fee ?? 0n));
+      const confirm = {
+        title: 'Confirm a private withdrawal',
+        lines: [
+          `Reveal: ${fmtUnits(wei, pool.decimals, 6)} ${pool.symbol} from your vault`,
+          `To: ${recipient.toLowerCase()}`,
+          `Delivery fee: ${fmtUnits(opts.fee ?? 0n, pool.decimals, 6)} ${pool.symbol}`,
+        ],
+      };
+      const fresh = await ensureSpendable({ ...ctx, confirm }, wei + (opts.fee ?? 0n));
       step('Preparing your private transaction… (a few seconds)');
       const built = await buildUnshield(fresh, account, recipient as Address, wei, opts);
       const hash = await submit(ctx, built);

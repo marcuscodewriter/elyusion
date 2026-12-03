@@ -82,16 +82,25 @@ export default function SendPanel() {
       if (!pool || !account || !amountWei || amountWei <= 0n || !r) throw new Error('Enter an amount');
       if (r.kind === 'invalid') throw new Error(HINT.invalid);
       const ctx = { client: publicClient, account, pool, relayer, useRelayer: relayed, walletClient: walletClient ?? undefined, address, step };
+      const intent = (fee: bigint) => ({
+        title: 'Confirm a private send',
+        lines: [
+          `Send: ${fmtUnits(amountWei, pool.decimals, 6)} ${pool.symbol}`,
+          `To: ${r.kind === 'vault' ? `vault ${to.trim()}` : r.kind === 'stealth' ? `${to.trim()} (stealth address)` : r.wallet.toLowerCase()}`,
+          `Delivery fee: ${fmtUnits(fee, pool.decimals, 6)} ${pool.symbol}`,
+          `Paid from your vault`,
+        ],
+      });
       let hash: Hex;
       if (r.kind === 'vault') {
         const opts = relayOpts(ctx, amountWei);
-        const fresh = await ensureSpendable(ctx, amountWei + (opts.fee ?? 0n), bal.walletUsable);
+        const fresh = await ensureSpendable({ ...ctx, confirm: intent(opts.fee ?? 0n) }, amountWei + (opts.fee ?? 0n), bal.walletUsable);
         step('Preparing your private transaction… (a few seconds)');
         hash = await submit(ctx, await buildTransfer(fresh, account, r.ely, amountWei, opts));
       } else {
         if (!relayer) throw new Error('Private delivery is offline for a moment. Try again shortly.');
         const opts = relayOpts(ctx, gross);
-        const fresh = await ensureSpendable(ctx, gross + (opts.fee ?? 0n), bal.walletUsable);
+        const fresh = await ensureSpendable({ ...ctx, confirm: intent(opts.fee ?? 0n) }, gross + (opts.fee ?? 0n), bal.walletUsable);
         step('Preparing your private transaction… (a few seconds)');
         if (r.kind === 'stealth') {
           const p = generateStealthAddress(r.meta);

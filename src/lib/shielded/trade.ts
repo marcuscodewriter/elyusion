@@ -2,7 +2,7 @@ import type { Address, Hex, PublicClient, WalletClient } from 'viem';
 import type { PoolConfig } from '../../config/contracts';
 import { fmtUnits } from '../format';
 import type { ShieldedAccount } from './account';
-import { ensureSpendable, relayOpts, submit, type VaultCtx } from './flow';
+import { ensureSpendable, relayOpts, submit, type Intent, type VaultCtx } from './flow';
 import { buildSwap, buildUnshield, quoteSwap, type SwapQuote } from './ops';
 import { poolLimits, type PoolLimits } from './pools';
 import { maxBeforeFee, relayerFee, type RelayerInfo } from './relayer';
@@ -43,6 +43,8 @@ export interface TradeCtx {
   account: ShieldedAccount;
   relayer: RelayerInfo;
   step: (s: string) => void;
+  /** Signed by the wallet first when the whole trade is paid from the vault (see `confirmIntent`). */
+  confirm?: Intent;
 }
 
 export interface TradeResult {
@@ -131,7 +133,7 @@ async function waitForNote(client: PublicClient, pool: PoolConfig, account: Shie
 export async function executeTrade(ctx: TradeCtx, plan: TradePlan, walletAvailable: bigint): Promise<TradeResult> {
   const { poolIn, poolOut, amountIn, slippageBps, delivery } = plan;
   if (delivery === 'wallet' && !ctx.address) throw new Error('Connect a wallet');
-  const inCtx: VaultCtx = { client: ctx.client, account: ctx.account, pool: poolIn, relayer: ctx.relayer, useRelayer: true, walletClient: ctx.walletClient, address: ctx.address, step: ctx.step };
+  const inCtx: VaultCtx = { client: ctx.client, account: ctx.account, pool: poolIn, relayer: ctx.relayer, useRelayer: true, walletClient: ctx.walletClient, address: ctx.address, step: ctx.step, confirm: ctx.confirm };
   const opts = relayOpts(inCtx, amountIn);
   const snapIn = await ensureSpendable(inCtx, amountIn + (opts.fee ?? 0n), walletAvailable);
   const snapOut = await syncPool(ctx.client, poolOut, ctx.account);

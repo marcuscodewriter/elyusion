@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertIcon, Box, Button, FormControl, FormLabel, HStack, Input, Table, Tbody, Td, Text, Th, Thead, Tr, VStack } from '@chakra-ui/react';
-import { useAccount, usePublicClient, useSignMessage } from 'wagmi';
+import { useAccount, usePublicClient, useSignMessage, useWalletClient } from 'wagmi';
 import { getAbiItem, isAddress, type Address, type Hex, type PublicClient } from 'viem';
 import { contracts } from '../../config/contracts';
 import { scanHead } from '../../config/chains';
@@ -8,6 +8,7 @@ import { useShielded } from '../../context/ShieldedContext';
 import { stealthAbi } from '../../abi';
 import { useTx } from '../../hooks/useTx';
 import { fmtUnits } from '../../lib/format';
+import { signIntent } from '../../lib/shielded/flow';
 import { collectAll, dustLimit, findHoldings, type Holding } from '../../lib/stealthCollect';
 import { checkAnnouncement, deriveStealthKeys, SCHEME_ID, STEALTH_SIGN_MESSAGE, type ScannedPayment } from '../../lib/stealth';
 import { fonts, palette } from '../../theme';
@@ -29,6 +30,7 @@ export default function OneTimePayments() {
   const { address } = useAccount();
   const publicClient = usePublicClient() as PublicClient;
   const { signMessageAsync } = useSignMessage();
+  const { data: walletClient } = useWalletClient();
   const { run, pending, status } = useTx();
   const { pools, stealth: session, setStealth } = useShielded();
   const keys = session.keys;
@@ -109,9 +111,28 @@ export default function OneTimePayments() {
     setFound((cur) => cur.map((c) => (c.stealthAddress === f.stealthAddress ? { ...c, balance: left, tokens: [] } : c)));
     return hash;
   };
-  const sweep = (f: Found) => run('Collect', (step) => collectOne(f, step), { success: 'Collected' });
+  const confirmCollect = (list: Found[], step: (s: string) => void) => {
+    const to = (sweepTo || address) as Address;
+    if (!isAddress(to)) throw new Error('Enter where the funds should go');
+    return signIntent({
+      client: publicClient,
+      walletClient: walletClient ?? undefined,
+      address,
+      step,
+      intent: {
+        title: list.length === 1 ? 'Confirm collecting a one-time payment' : `Confirm collecting ${list.length} one-time payments`,
+        lines: [...list.slice(0, 8).map((f) => `From: ${f.stealthAddress.toLowerCase()}`), ...(list.length > 8 ? [`…and ${list.length - 8} more`] : []), `To: ${to.toLowerCase()}`],
+      },
+    });
+  };
+  const sweep = (f: Found) =>
+    run('Collect', async (step) => {
+      await confirmCollect([f], step);
+      return collectOne(f, step);
+    }, { success: 'Collected' });
   const sweepAll = () =>
     run('Collect all', async (step) => {
+      await confirmCollect(open, step);
       let last: Hex | undefined;
       for (let i = 0; i < open.length; i++) last = (await collectOne(open[i]!, (s) => step(`Payment ${i + 1} of ${open.length}: ${s}`))) ?? last;
       return last;

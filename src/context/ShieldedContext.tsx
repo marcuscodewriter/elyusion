@@ -9,6 +9,7 @@ import { initPoseidon } from '../lib/shielded/poseidon';
 import { clearAccountCache, syncPool, type PoolSnapshot } from '../lib/shielded/sync';
 import { getRelayerInfo, type RelayerInfo } from '../lib/shielded/relayer';
 import { errorMessage } from '../lib/format';
+import { storage } from '../lib/storage';
 import { activeChain } from '../config/chains';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Hex } from 'viem';
@@ -18,7 +19,7 @@ const CUSTOM_KEY = `elyusion.pools.${activeChain.id}`;
 
 function loadCustomPools(): PoolConfig[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '[]') as PoolConfig[];
+    const raw = JSON.parse(storage.get(CUSTOM_KEY) ?? '[]') as PoolConfig[];
     return raw.filter((p) => isAddress(p.pool) && isAddress(p.token) && !contracts.pools.some((d) => d.pool.toLowerCase() === p.pool.toLowerCase()));
   } catch {
     return [];
@@ -228,7 +229,7 @@ export function ShieldedProvider({ children }: { children: ReactNode }) {
       setCustom((prev) => {
         const next = [...prev, cfg];
         try {
-          localStorage.setItem(CUSTOM_KEY, JSON.stringify(next));
+          storage.set(CUSTOM_KEY, JSON.stringify(next));
         } catch {
           /* private mode: the token simply is not remembered */
         }

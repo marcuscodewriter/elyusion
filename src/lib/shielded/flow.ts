@@ -1,4 +1,4 @@
-import { zeroAddress, type Address, type Hex, type PublicClient, type WalletClient } from 'viem';
+import { recoverMessageAddress, zeroAddress, type Address, type Hex, type PublicClient, type WalletClient } from 'viem';
 import type { PoolConfig } from '../../config/contracts';
 import { fmtUnits } from '../format';
 import type { ShieldedAccount } from './account';
@@ -20,9 +20,65 @@ export interface VaultCtx {
   step: (s: string) => void;
   /** Stealth payment notice, announced by the relayer once the withdrawal lands. */
   announce?: PaymentNotice;
+  /** When set, a relayed action the wallet would not otherwise sign asks the wallet to sign this summary first. */
+  confirm?: Intent;
+}
+
+export interface Intent {
+  title: string;
+  lines: string[];
 }
 
 const viaRelayer = (ctx: VaultCtx) => ctx.useRelayer && !!ctx.relayer;
+
+const shortEly = (a: string) => (a.length > 20 ? `${a.slice(0, 12)}…${a.slice(-6)}` : a);
+
+export function intentMessage(intent: Intent, wallet: Address, vault: string | undefined, issuedAt: string, nonce: string): string {
+  return [
+    'Elyusion',
+    intent.title,
+    '',
+    ...intent.lines,
+    '',
+    `Wallet: ${wallet.toLowerCase()}`,
+    ...(vault ? [`Vault: ${shortEly(vault)}`] : []),
+    `Issued: ${issuedAt}`,
+    `Nonce: ${nonce}`,
+    '',
+    'Signing is free. It sends nothing on its own.',
+  ].join('\n');
+}
+
+/**
+ * For actions the wallet would never see (relayed, or signed with a derived key): the wallet signs a readable
+ * summary first. This confirms the person means it and that the connected wallet really is the one in use now.
+ */
+export async function signIntent(args: {
+  client: PublicClient;
+  walletClient?: WalletClient;
+  address?: Address;
+  vault?: string;
+  intent: Intent;
+  step?: (s: string) => void;
+}): Promise<void> {
+  const { client, walletClient, address, intent } = args;
+  if (!walletClient || !address) throw new Error('Connect a wallet');
+  const signer = walletClient.account?.address;
+  if (signer && signer.toLowerCase() !== address.toLowerCase()) throw new Error('Your wallet switched accounts. Reload the page and try again.');
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const message = intentMessage(intent, address, args.vault, new Date().toISOString(), nonce);
+  args.step?.('Confirm in your wallet (a free signature)…');
+  const signature = await walletClient.signMessage({ account: walletClient.account ?? address, message });
+  const valid =
+    (await recoverMessageAddress({ message, signature }).then((a) => a.toLowerCase() === address.toLowerCase()).catch(() => false)) ||
+    (await client.verifyMessage({ address, message, signature }).catch(() => false));
+  if (!valid) throw new Error('That signature came from a different wallet than the one connected. Reconnect and try again.');
+}
+
+export async function confirmIntent(ctx: VaultCtx): Promise<void> {
+  if (!ctx.confirm || !viaRelayer(ctx)) return;
+  await signIntent({ client: ctx.client, walletClient: ctx.walletClient, address: ctx.address, vault: ctx.account.address, intent: ctx.confirm, step: ctx.step });
+}
 
 /** Relayer options for a transaction moving `amount` (empty when the wallet sends it). */
 export function relayOpts(ctx: VaultCtx, amount: bigint): { relayer?: Address; fee?: bigint } {
@@ -94,6 +150,8 @@ export async function ensureSpendable(ctx: VaultCtx, needed: bigint, walletAvail
   ctx.step('Updating your balance…');
   let snap = await syncPool(ctx.client, ctx.pool, ctx.account);
   const mergeFee = viaRelayer(ctx) ? relayerFee(ctx.relayer!, ctx.pool.pool, 0n) : 0n;
+  // a top-up below is a wallet transaction, which is confirmation enough
+  if (snap.balance >= needed) await confirmIntent(ctx);
 
   if (snap.balance < needed) {
     const fold = [...snap.unspent].sort((a, b) => (a.amount < b.amount ? 1 : -1)).slice(0, 2);
