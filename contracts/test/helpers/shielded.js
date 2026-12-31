@@ -9,8 +9,10 @@ const FIELD_SIZE = 2188824287183927522224640574525727508854836440041603434369820
 const LEVELS = 20;
 const ZERO_VALUE = BigInt(ethers.id('elyusion')) % FIELD_SIZE;
 
-const WASM = path.join(__dirname, '../../build/transaction_js/transaction.wasm');
-const ZKEY = path.join(__dirname, '../../build/transaction_final.zkey');
+// The committed browser artifacts, so tests prove against exactly what the site ships.
+const CIRCUITS = path.join(__dirname, '../../../public/circuits');
+const WASM = path.join(CIRCUITS, 'transaction.wasm');
+const ZKEY = path.join(CIRCUITS, 'transaction_final.zkey');
 
 let poseidon;
 let F;

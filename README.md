@@ -1,5 +1,7 @@
 # Elyusion
 
+[![CI](https://github.com/marcuscodewriter/elyusion/actions/workflows/ci.yml/badge.svg)](https://github.com/marcuscodewriter/elyusion/actions/workflows/ci.yml)
+
 Zero-knowledge privacy suite for the Elysium EVM chain (Arbitrum Orbit L2 settling to HyperEVM, native token HYPE).
 
 - **Private vault** - deposit any ERC-20 on Elysium or native HYPE (no deposit limit; anyone can open the pool for a new token) into a Groth16 UTXO pool (Poseidon, depth-20 Merkle tree, 2-in / 2-out), transfer privately, withdraw to any address.
